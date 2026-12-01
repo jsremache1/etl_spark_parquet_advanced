@@ -126,3 +126,128 @@ def export_homologation(path="metadata/homologation_matrix.json"):
     cols = ["canonical", "type", "yellow", "green", "fhvhv"]
     Path(path).write_text(json.dumps([dict(zip(cols, r)) for r in homologation_rows()],
                                      indent=2, ensure_ascii=False), encoding="utf-8")
+
+# ---------- Fase 3: clasificación de archivos y cuarentena ----------
+import shutil, subprocess, sys
+
+PROBE = Path(__file__).with_name("file_probe.py")
+TRIP_PICKUP_NAMES = {"tpep_pickup_datetime", "lpep_pickup_datetime", "pickup_datetime"}
+
+ACTIONS = {
+    "NOT_RECOVERABLE_EMPTY_FILE": "Solicitar reenvío al proveedor; no hay datos que recuperar",
+    "NOT_RECOVERABLE_CORRUPT_METADATA": "Solicitar reenvío al proveedor; conservar copia como evidencia del fallo",
+    "NOT_RECOVERABLE_UNSUPPORTED_FORMAT": "Verificar el formato real del origen; convertir a Parquet válido o descartar",
+    "PARTIALLY_RECOVERABLE": "Conservar lo recuperado como evidencia, solicitar reenvío y reprocesar al recibirlo",
+    "RECUPERABLE_SCHEMA_MISMATCH": "Homologar al esquema canónico (renombrar, convertir tipos) y reprocesar",
+    "RECUPERABLE_MISSING_COLUMNS": "Rellenar columnas ausentes con NULL controlado y registrar la omisión",
+    "RECUPERABLE_TYPE_CASTING": "Convertir tipos al esquema canónico y revisar los nulos generados",
+    "SCHEMA_OK": "Ninguna: se procesa hacia bronze",
+}
+
+def _is_unsupported(msg):
+    m = (msg or "").lower()
+    return any(k in m for k in ("not implemented", "unsupported", "not supported", "codec", "unknown compression"))
+
+def _error_class(cat):
+    if cat.startswith("NOT_RECOVERABLE") or cat == "PARTIALLY_RECOVERABLE":
+        return "FISICO"
+    return "ESQUEMA" if cat.startswith("RECUPERABLE") else "NINGUNO"
+
+def _recoverability(cat):
+    if cat.startswith("NOT_RECOVERABLE"):
+        return "NO_RECUPERABLE"
+    return "PARCIAL" if cat == "PARTIALLY_RECOVERABLE" else "RECUPERABLE"
+
+def _probe(path, deep):
+    try:
+        proc = subprocess.run([sys.executable, str(PROBE), str(path), "1" if deep else "0"],
+                              capture_output=True, text=True, timeout=180)
+        if proc.returncode != 0:
+            return {"opened": False,
+                    "error": f"el lector terminó de forma anormal (código {proc.returncode}): {proc.stderr[-200:]}"}
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+    except subprocess.TimeoutExpired:
+        return {"opened": False, "error": "tiempo de espera agotado al leer el archivo"}
+    except Exception as e:
+        return {"opened": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}
+
+def _classify(path, service, schema_status, deep, spark_status, spark_error):
+    p = Path(path)
+    res = {"rows_metadata": None, "rows_recovered": None, "cols_total": None, "cols_recovered": None}
+
+    def done(cat, decision, stage, exc, detail=None, action=None):
+        if spark_status:
+            detail = (detail + " | " if detail else "") + f"Spark: {spark_status}" + \
+                     (f" ({spark_error[:120]})" if spark_error else "")
+        res.update(category=cat, decision=decision, failed_stage=stage, exception=exc, detail=detail,
+                   recommended_action=action or ACTIONS[cat],
+                   error_class=_error_class(cat), recoverability=_recoverability(cat))
+        return res
+
+    size = p.stat().st_size
+    if size == 0:
+        return done("NOT_RECOVERABLE_EMPTY_FILE", "QUARANTINE", "extraction", "Archivo de 0 bytes")
+    with open(p, "rb") as f:
+        head = f.read(4)
+        f.seek(max(size - 4, 0))
+        tail = f.read(4)
+    if head != b"PAR1":
+        return done("NOT_RECOVERABLE_UNSUPPORTED_FORMAT", "QUARANTINE", "extraction",
+                    "No es un archivo Parquet: no empieza con los magic bytes PAR1")
+    if size < 12 or tail != b"PAR1":
+        return done("NOT_RECOVERABLE_CORRUPT_METADATA", "QUARANTINE", "extraction",
+                    "Archivo truncado: falta el footer (no termina en PAR1)")
+
+    info = _probe(p, deep)
+    if not info.get("opened"):
+        msg = info.get("error", "error desconocido")
+        cat = "NOT_RECOVERABLE_UNSUPPORTED_FORMAT" if _is_unsupported(msg) else "NOT_RECOVERABLE_CORRUPT_METADATA"
+        return done(cat, "QUARANTINE", "extraction", msg)
+    res.update(rows_metadata=info["rows_metadata"], cols_total=info["cols_total"])
+    if info["rows_metadata"] == 0:
+        return done("NOT_RECOVERABLE_EMPTY_FILE", "QUARANTINE", "extraction",
+                    "Parquet válido pero con 0 filas en el footer")
+
+    detail = None
+    if deep:
+        res.update(rows_recovered=info["rows_recovered"], cols_recovered=info["cols_recovered"])
+        detail = (f"{info['rg_ok']}/{info['rg_total']} grupos de filas legibles; "
+                  f"{info['cols_recovered']}/{info['cols_total']} columnas legibles")
+        if info["rows_recovered"] < info["rows_metadata"]:
+            exc = " | ".join(info.get("errors", []))
+            if info["rows_recovered"] == 0 and info["cols_recovered"] == 0:
+                cat = "NOT_RECOVERABLE_UNSUPPORTED_FORMAT" if _is_unsupported(exc) else "NOT_RECOVERABLE_CORRUPT_METADATA"
+                return done(cat, "QUARANTINE", "extraction", exc, detail)
+            return done("PARTIALLY_RECOVERABLE", "QUARANTINE", "extraction", exc, detail)
+        cols = [c.lower() for c in info.get("columns", [])]
+        if not (set(cols) & TRIP_PICKUP_NAMES):
+            return done("RECUPERABLE_SCHEMA_MISMATCH", "QUARANTINE", "schema_recovery",
+                        f"Esquema fuera del dominio de viajes: {cols[:8]}", detail,
+                        action="Datos legibles pero ajenos al dominio de viajes: conservar como evidencia de pruebas, no ingerir")
+
+    cat = schema_status if schema_status in ("RECUPERABLE_SCHEMA_MISMATCH", "RECUPERABLE_MISSING_COLUMNS",
+                                             "RECUPERABLE_TYPE_CASTING") else "SCHEMA_OK"
+    return done(cat, "INGEST", None, None, detail)
+
+def classify_file(path, service, schema_status=None, deep=False, spark_status=None, spark_error=None):
+    """Nunca lanza excepciones: un archivo problemático no puede detener el pipeline."""
+    try:
+        return _classify(path, service, schema_status, deep, spark_status, spark_error)
+    except Exception as e:
+        cat = "NOT_RECOVERABLE_CORRUPT_METADATA"
+        return {"category": cat, "decision": "QUARANTINE", "failed_stage": "extraction",
+                "exception": f"Error inesperado al clasificar: {type(e).__name__}: {str(e)[:200]}",
+                "rows_metadata": None, "rows_recovered": None, "cols_total": None, "cols_recovered": None,
+                "detail": None, "recommended_action": ACTIONS[cat],
+                "error_class": _error_class(cat), "recoverability": _recoverability(cat)}
+
+def quarantine_copy(path, service, qroot="data/quarantine/files"):
+    """Copia el archivo a cuarentena; el original queda intacto en raw/."""
+    dest = Path(qroot) / service
+    dest.mkdir(parents=True, exist_ok=True)
+    target = dest / Path(path).name
+    try:
+        shutil.copy2(path, target)
+        return target.as_posix()
+    except Exception as e:
+        return f"COPIA_FALLIDA: {e}"
