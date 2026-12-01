@@ -1,0 +1,73 @@
+2026-11-30 23:31:14,347 | INFO | skip (ya existe): yellow_tripdata_2023-01.parquet
+2026-11-30 23:31:14,349 | INFO | skip (ya existe): yellow_tripdata_2023-02.parquet
+2026-11-30 23:31:14,351 | INFO | skip (ya existe): yellow_tripdata_2023-03.parquet
+2026-11-30 23:31:14,353 | INFO | skip (ya existe): yellow_tripdata_2023-04.parquet
+2026-11-30 23:31:14,354 | INFO | skip (ya existe): yellow_tripdata_2022-01.parquet
+2026-11-30 23:31:14,356 | INFO | skip (ya existe): yellow_tripdata_2022-02.parquet
+2026-11-30 23:31:14,357 | INFO | skip (ya existe): yellow_tripdata_2021-01.parquet
+2026-11-30 23:31:14,358 | INFO | skip (ya existe): yellow_tripdata_2020-01.parquet
+2026-11-30 23:31:14,360 | INFO | skip (ya existe): green_tripdata_2023-01.parquet
+2026-11-30 23:31:14,361 | INFO | skip (ya existe): green_tripdata_2023-02.parquet
+2026-11-30 23:31:14,363 | INFO | skip (ya existe): fhvhv_tripdata_2023-01.parquet
+2026-11-30 23:31:28,571 | INFO | parquet-testing: 10 archivos copiados
+2026-11-30 23:31:28,586 | INFO | archivos sinteticos creados
+2026-11-30 23:39:18,202 | ERROR | ARROW-GH-41317.parquet: READ_ERROR - An error occurred while calling o37.parquet.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 0.0 failed 1 times, most recent failure: Lost task 0.0 in stage 0.0 (TID 0) (host.docker.internal executor driver): org.apache.spark.sql.AnalysisException: Illegal Parque
+2026-11-30 23:39:18,994 | ERROR | ARROW-GH-41321.parquet: READ_ERROR - An error occurred while calling o42.parquet.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 1.0 failed 1 times, most recent failure: Lost task 0.0 in stage 1.0 (TID 1) (host.docker.internal executor driver): org.apache.spark.sql.AnalysisException: Illegal Parque
+2026-11-30 23:39:30,821 | INFO | ARROW-GH-43605.parquet: OK (21186 filas)
+2026-11-30 23:39:32,423 | INFO | ARROW-GH-45185.parquet: OK (5 filas)
+2026-11-30 23:39:34,385 | ERROR | ARROW-GH-47662.parquet: READ_ERROR - An error occurred while calling o66.collectToPython.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 16.0 failed 1 times, most recent failure: Lost task 0.0 in stage 16.0 (TID 13) (host.docker.internal executor driver): org.apache.spark.SparkException: Encountere
+2026-11-30 23:39:35,366 | INFO | ARROW-RS-GH-11261-FLBA-DICT.parquet: OK (52 filas)
+2026-11-30 23:39:36,479 | INFO | ARROW-RS-GH-6229-DICTHEADER.parquet: OK (0 filas)
+2026-11-30 23:39:37,617 | ERROR | ARROW-RS-GH-6229-LEVELS.parquet: READ_ERROR - An error occurred while calling o90.collectToPython.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 31.0 failed 1 times, most recent failure: Lost task 0.0 in stage 31.0 (TID 25) (host.docker.internal executor driver): org.apache.spark.SparkException: Encountere
+2026-11-30 23:39:38,278 | ERROR | PARQUET-1481.parquet: READ_ERROR - An error occurred while calling o97.count.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 33.0 failed 1 times, most recent failure: Lost task 0.0 in stage 33.0 (TID 27) (host.docker.internal executor driver): java.io.IOException: can not read class org.apache.pa
+2026-11-30 23:39:38,739 | ERROR | footer_corrupto.parquet: READ_ERROR - An error occurred while calling o102.parquet.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 34.0 failed 1 times, most recent failure: Lost task 0.0 in stage 34.0 (TID 28) (host.docker.internal executor driver): org.apache.spark.SparkException: Exception thrown 
+2026-11-30 23:39:38,741 | WARNING | texto_renombrado.parquet: INVALID_PARQUET_FORMAT - Sin magic bytes PAR1 al inicio o al final
+2026-11-30 23:39:38,743 | WARNING | truncado_sin_footer.parquet: INVALID_PARQUET_FORMAT - Sin magic bytes PAR1 al inicio o al final
+2026-11-30 23:39:38,743 | WARNING | vacio_0bytes.parquet: EMPTY_FILE - Archivo de 0 bytes
+2026-11-30 23:39:42,066 | INFO | fhvhv_tripdata_2023-01.parquet: OK (18479031 filas)
+2026-11-30 23:39:42,973 | INFO | green_tripdata_2023-01.parquet: OK (68211 filas)
+2026-11-30 23:39:44,034 | INFO | green_tripdata_2023-02.parquet: OK (64809 filas)
+2026-11-30 23:39:45,732 | INFO | yellow_tripdata_2020-01.parquet: OK (6405008 filas)
+2026-11-30 23:39:47,602 | INFO | yellow_tripdata_2021-01.parquet: OK (1369769 filas)
+2026-11-30 23:39:48,892 | INFO | yellow_tripdata_2022-01.parquet: OK (2463931 filas)
+2026-11-30 23:39:50,308 | INFO | yellow_tripdata_2022-02.parquet: OK (2979431 filas)
+2026-11-30 23:39:51,800 | INFO | yellow_tripdata_2023-01.parquet: OK (3066766 filas)
+2026-11-30 23:39:52,958 | INFO | yellow_tripdata_2023-02.parquet: OK (2913955 filas)
+2026-11-30 23:39:54,488 | INFO | yellow_tripdata_2023-03.parquet: OK (3403766 filas)
+2026-11-30 23:39:55,609 | INFO | yellow_tripdata_2023-04.parquet: OK (3288250 filas)
+2026-11-30 23:40:45,198 | ERROR | ARROW-GH-41317.parquet: READ_ERROR - An error occurred while calling o213.parquet.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 110.0 failed 1 times, most recent failure: Lost task 0.0 in stage 110.0 (TID 271) (host.docker.internal executor driver): org.apache.spark.sql.AnalysisException: Illegal
+2026-11-30 23:40:45,445 | ERROR | ARROW-GH-41321.parquet: READ_ERROR - An error occurred while calling o218.parquet.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 111.0 failed 1 times, most recent failure: Lost task 0.0 in stage 111.0 (TID 272) (host.docker.internal executor driver): org.apache.spark.sql.AnalysisException: Illegal
+2026-11-30 23:40:45,836 | INFO | ARROW-GH-43605.parquet: OK (21186 filas)
+2026-11-30 23:40:46,314 | INFO | ARROW-GH-45185.parquet: OK (5 filas)
+2026-11-30 23:40:47,300 | ERROR | ARROW-GH-47662.parquet: READ_ERROR - An error occurred while calling o242.collectToPython.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 126.0 failed 1 times, most recent failure: Lost task 0.0 in stage 126.0 (TID 284) (host.docker.internal executor driver): org.apache.spark.SparkException: Encoun
+2026-11-30 23:40:47,877 | INFO | ARROW-RS-GH-11261-FLBA-DICT.parquet: OK (52 filas)
+2026-11-30 23:40:48,456 | INFO | ARROW-RS-GH-6229-DICTHEADER.parquet: OK (0 filas)
+2026-11-30 23:40:49,044 | ERROR | ARROW-RS-GH-6229-LEVELS.parquet: READ_ERROR - An error occurred while calling o266.collectToPython.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 141.0 failed 1 times, most recent failure: Lost task 0.0 in stage 141.0 (TID 296) (host.docker.internal executor driver): org.apache.spark.SparkException: Encoun
+2026-11-30 23:40:49,519 | ERROR | PARQUET-1481.parquet: READ_ERROR - An error occurred while calling o273.count.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 143.0 failed 1 times, most recent failure: Lost task 0.0 in stage 143.0 (TID 298) (host.docker.internal executor driver): java.io.IOException: can not read class org.apach
+2026-11-30 23:40:49,933 | ERROR | footer_corrupto.parquet: READ_ERROR - An error occurred while calling o278.parquet.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Task 0 in stage 144.0 failed 1 times, most recent failure: Lost task 0.0 in stage 144.0 (TID 299) (host.docker.internal executor driver): org.apache.spark.SparkException: Exception thro
+2026-11-30 23:40:49,934 | WARNING | texto_renombrado.parquet: INVALID_PARQUET_FORMAT - Sin magic bytes PAR1 al inicio o al final
+2026-11-30 23:40:49,936 | WARNING | truncado_sin_footer.parquet: INVALID_PARQUET_FORMAT - Sin magic bytes PAR1 al inicio o al final
+2026-11-30 23:40:49,936 | WARNING | vacio_0bytes.parquet: EMPTY_FILE - Archivo de 0 bytes
+2026-11-30 23:40:53,037 | INFO | fhvhv_tripdata_2023-01.parquet: OK (18479031 filas)
+2026-11-30 23:40:53,827 | INFO | green_tripdata_2023-01.parquet: OK (68211 filas)
+2026-11-30 23:40:54,270 | INFO | green_tripdata_2023-02.parquet: OK (64809 filas)
+2026-11-30 23:40:55,344 | INFO | yellow_tripdata_2020-01.parquet: OK (6405008 filas)
+2026-11-30 23:40:56,005 | INFO | yellow_tripdata_2021-01.parquet: OK (1369769 filas)
+2026-11-30 23:40:56,986 | INFO | yellow_tripdata_2022-01.parquet: OK (2463931 filas)
+2026-11-30 23:40:58,030 | INFO | yellow_tripdata_2022-02.parquet: OK (2979431 filas)
+2026-11-30 23:40:59,018 | INFO | yellow_tripdata_2023-01.parquet: OK (3066766 filas)
+2026-11-30 23:40:59,925 | INFO | yellow_tripdata_2023-02.parquet: OK (2913955 filas)
+2026-11-30 23:41:00,942 | INFO | yellow_tripdata_2023-03.parquet: OK (3403766 filas)
+2026-11-30 23:41:01,851 | INFO | yellow_tripdata_2023-04.parquet: OK (3288250 filas)
