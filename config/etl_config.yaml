@@ -1,0 +1,27 @@
+
+# configuracion externa
+project_root: "."
+services: [yellow, green, fhvhv]
+years_months:
+  yellow: ["2023-01", "2023-02", "2023-03", "2023-04", "2022-01", "2022-02", "2021-01", "2020-01"]
+  green:  ["2023-01", "2023-02"]
+  fhvhv:  ["2023-01"]
+rules:
+  max_trip_minutes: 480
+  max_speed_mph: 100
+  max_tip_pct: 100
+  min_distance: 0
+spark:
+  shuffle_partitions: 8
+  driver_memory: "4g"
+  jars: "jars/postgresql-42.7.15.jar"
+  output_files_per_partition: 1
+database:
+  engine: postgresql
+  host: localhost
+  port: 5432
+  name: taxi_etl
+  user: etl_user
+  password_env: PG_PASSWORD
+  jdbc_batchsize: 10000
+run_mode: overwrite_partition
