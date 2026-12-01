@@ -1,1 +1,26 @@
-{}
+{
+  "hvfhs_license_num": "string",
+  "dispatching_base_num": "string",
+  "originating_base_num": "string",
+  "request_datetime": "timestamp_ntz",
+  "on_scene_datetime": "timestamp_ntz",
+  "pickup_datetime": "timestamp_ntz",
+  "dropoff_datetime": "timestamp_ntz",
+  "PULocationID": "bigint",
+  "DOLocationID": "bigint",
+  "trip_miles": "double",
+  "trip_time": "bigint",
+  "base_passenger_fare": "double",
+  "tolls": "double",
+  "bcf": "double",
+  "sales_tax": "double",
+  "congestion_surcharge": "double",
+  "airport_fee": "double",
+  "tips": "double",
+  "driver_pay": "double",
+  "shared_request_flag": "string",
+  "shared_match_flag": "string",
+  "access_a_ride_flag": "string",
+  "wav_request_flag": "string",
+  "wav_match_flag": "string"
+}

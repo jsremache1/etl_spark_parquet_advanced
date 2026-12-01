@@ -25,3 +25,7 @@ database:
   password_env: PG_PASSWORD
   jdbc_batchsize: 10000
 run_mode: overwrite_partition
+schema_reference:
+  yellow: "2023-04"
+  green: "2023-02"
+  fhvhv: "2023-01"

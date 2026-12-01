@@ -1,0 +1,177 @@
+[
+  {
+    "canonical": "trip_id",
+    "type": "string",
+    "yellow": "se genera en Fase 4",
+    "green": "se genera en Fase 4",
+    "fhvhv": "se genera en Fase 4"
+  },
+  {
+    "canonical": "service_type",
+    "type": "string",
+    "yellow": "literal del servicio",
+    "green": "literal del servicio",
+    "fhvhv": "literal del servicio"
+  },
+  {
+    "canonical": "vendor_id",
+    "type": "string",
+    "yellow": "vendorid",
+    "green": "vendorid",
+    "fhvhv": "hvfhs_license_num"
+  },
+  {
+    "canonical": "pickup_datetime",
+    "type": "timestamp",
+    "yellow": "tpep_pickup_datetime",
+    "green": "lpep_pickup_datetime",
+    "fhvhv": "pickup_datetime"
+  },
+  {
+    "canonical": "dropoff_datetime",
+    "type": "timestamp",
+    "yellow": "tpep_dropoff_datetime",
+    "green": "lpep_dropoff_datetime",
+    "fhvhv": "dropoff_datetime"
+  },
+  {
+    "canonical": "passenger_count",
+    "type": "int",
+    "yellow": "passenger_count",
+    "green": "passenger_count",
+    "fhvhv": "NULL (ausente)"
+  },
+  {
+    "canonical": "trip_distance",
+    "type": "double",
+    "yellow": "trip_distance",
+    "green": "trip_distance",
+    "fhvhv": "trip_miles"
+  },
+  {
+    "canonical": "pickup_location_id",
+    "type": "int",
+    "yellow": "pulocationid",
+    "green": "pulocationid",
+    "fhvhv": "pulocationid"
+  },
+  {
+    "canonical": "dropoff_location_id",
+    "type": "int",
+    "yellow": "dolocationid",
+    "green": "dolocationid",
+    "fhvhv": "dolocationid"
+  },
+  {
+    "canonical": "payment_type",
+    "type": "int",
+    "yellow": "payment_type",
+    "green": "payment_type",
+    "fhvhv": "NULL (ausente)"
+  },
+  {
+    "canonical": "fare_amount",
+    "type": "double",
+    "yellow": "fare_amount",
+    "green": "fare_amount",
+    "fhvhv": "base_passenger_fare"
+  },
+  {
+    "canonical": "extra_amount",
+    "type": "double",
+    "yellow": "extra",
+    "green": "extra",
+    "fhvhv": "NULL (ausente)"
+  },
+  {
+    "canonical": "mta_tax",
+    "type": "double",
+    "yellow": "mta_tax",
+    "green": "mta_tax",
+    "fhvhv": "NULL (ausente)"
+  },
+  {
+    "canonical": "tip_amount",
+    "type": "double",
+    "yellow": "tip_amount",
+    "green": "tip_amount",
+    "fhvhv": "tips"
+  },
+  {
+    "canonical": "tolls_amount",
+    "type": "double",
+    "yellow": "tolls_amount",
+    "green": "tolls_amount",
+    "fhvhv": "tolls"
+  },
+  {
+    "canonical": "total_amount",
+    "type": "double",
+    "yellow": "total_amount",
+    "green": "total_amount",
+    "fhvhv": "base_passenger_fare + tolls + sales_tax"
+  },
+  {
+    "canonical": "congestion_surcharge",
+    "type": "double",
+    "yellow": "congestion_surcharge",
+    "green": "congestion_surcharge",
+    "fhvhv": "congestion_surcharge"
+  },
+  {
+    "canonical": "airport_fee",
+    "type": "double",
+    "yellow": "airport_fee",
+    "green": "NULL (ausente)",
+    "fhvhv": "airport_fee"
+  },
+  {
+    "canonical": "improvement_surcharge",
+    "type": "double",
+    "yellow": "improvement_surcharge",
+    "green": "improvement_surcharge",
+    "fhvhv": "NULL (ausente)"
+  },
+  {
+    "canonical": "year",
+    "type": "int",
+    "yellow": "carpeta year=",
+    "green": "carpeta year=",
+    "fhvhv": "carpeta year="
+  },
+  {
+    "canonical": "month",
+    "type": "int",
+    "yellow": "carpeta month=",
+    "green": "carpeta month=",
+    "fhvhv": "carpeta month="
+  },
+  {
+    "canonical": "source_file",
+    "type": "string",
+    "yellow": "nombre del archivo",
+    "green": "nombre del archivo",
+    "fhvhv": "nombre del archivo"
+  },
+  {
+    "canonical": "ingestion_timestamp",
+    "type": "timestamp",
+    "yellow": "current_timestamp()",
+    "green": "current_timestamp()",
+    "fhvhv": "current_timestamp()"
+  },
+  {
+    "canonical": "quality_status",
+    "type": "string",
+    "yellow": "se asigna en Fase 5",
+    "green": "se asigna en Fase 5",
+    "fhvhv": "se asigna en Fase 5"
+  },
+  {
+    "canonical": "process_id",
+    "type": "string",
+    "yellow": "parámetro de ejecución",
+    "green": "parámetro de ejecución",
+    "fhvhv": "parámetro de ejecución"
+  }
+]

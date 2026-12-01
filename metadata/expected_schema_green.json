@@ -1,1 +1,22 @@
-{}
+{
+  "VendorID": "int",
+  "lpep_pickup_datetime": "timestamp_ntz",
+  "lpep_dropoff_datetime": "timestamp_ntz",
+  "store_and_fwd_flag": "string",
+  "RatecodeID": "bigint",
+  "PULocationID": "int",
+  "DOLocationID": "int",
+  "passenger_count": "bigint",
+  "trip_distance": "double",
+  "fare_amount": "double",
+  "extra": "double",
+  "mta_tax": "double",
+  "tip_amount": "double",
+  "tolls_amount": "double",
+  "ehail_fee": "double",
+  "improvement_surcharge": "double",
+  "total_amount": "double",
+  "payment_type": "bigint",
+  "trip_type": "bigint",
+  "congestion_surcharge": "double"
+}
