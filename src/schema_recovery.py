@@ -146,7 +146,7 @@ ACTIONS = {
 
 def _is_unsupported(msg):
     m = (msg or "").lower()
-    return any(k in m for k in ("not implemented", "unsupported", "not supported", "codec", "unknown compression"))
+    return any(k in m for k in ("not implemented", "unsupported", "not supported", "does not support", "codec", "unknown compression"))
 
 def _error_class(cat):
     if cat.startswith("NOT_RECOVERABLE") or cat == "PARTIALLY_RECOVERABLE":
