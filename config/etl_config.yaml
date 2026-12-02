@@ -29,3 +29,7 @@ schema_reference:
   yellow: "2023-04"
   green: "2023-02"
   fhvhv: "2023-01"
+airport_zone_ids: [1, 132, 138]
+date_limits:
+  min_pickup_date: "2009-01-01"
+  max_pickup_date: "2026-12-01"
