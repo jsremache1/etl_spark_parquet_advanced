@@ -69,3 +69,52 @@ def write_partitioned(df, path, n_files):
     (df.coalesce(n_files).write.mode("overwrite")
        .partitionBy("service_type", "year", "month")
        .parquet(Path(path).resolve().as_posix()))
+# funciones de gold
+# ---------- Fase 6: capa gold ----------
+GOLD_TRIPS_COLS = ["trip_id", "service_type", "pickup_datetime", "dropoff_datetime", "trip_duration_minutes",
+                   "trip_distance", "pickup_location_id", "dropoff_location_id", "payment_type",
+                   "fare_amount", "tip_amount", "total_amount", "tip_percentage", "average_speed_mph",
+                   "year", "month", "source_file"]
+
+def build_gold_trips(silver_df):
+    """Viajes limpios: solo quality_status = VALID (los sospechosos se quedan en silver)."""
+    return silver_df.filter(F.col("quality_status") == "VALID").select(*GOLD_TRIPS_COLS)
+
+def daily_quality_counts(df_rules):
+    """Por día de recogida: filas totales y rechazadas (df_rules ya pasó por apply_rules)."""
+    return (df_rules.withColumn("trip_date", F.to_date("pickup_datetime"))
+            .groupBy("service_type", "trip_date")
+            .agg(F.count("*").alias("total_records"),
+                 F.sum(F.col("is_rejected").cast("int")).alias("rejected_records")))
+
+def build_daily_revenue(gold_trips, daily_quality):
+    daily = (gold_trips.withColumn("trip_date", F.to_date("pickup_datetime"))
+        .groupBy("service_type", "trip_date").agg(
+            F.count("*").alias("total_trips"),
+            F.sum("total_amount").alias("total_revenue"),
+            F.round(F.avg("fare_amount"), 2).alias("average_fare"),
+            F.round(F.avg("tip_amount"), 2).alias("average_tip"),
+            F.round(F.avg("trip_distance"), 2).alias("average_trip_distance"),
+            F.round(F.avg("trip_duration_minutes"), 2).alias("average_trip_duration")))
+    q = (daily_quality.groupBy("service_type", "trip_date")
+         .agg(F.sum("total_records").alias("total_records"), F.sum("rejected_records").alias("rejected_records"))
+         .withColumn("quality_percentage",
+                     F.round((F.col("total_records") - F.col("rejected_records")) / F.col("total_records") * 100, 2)))
+    return (daily.join(q, ["service_type", "trip_date"], "left")
+            .select("service_type", "trip_date", "total_trips", "total_revenue", "average_fare", "average_tip",
+                    "average_trip_distance", "average_trip_duration", "rejected_records", "quality_percentage"))
+
+def build_location_performance(gold_trips, silver_df):
+    keys = ["service_type", "pickup_location_id", "dropoff_location_id"]
+    perf = gold_trips.groupBy(*keys).agg(
+        F.count("*").alias("total_trips"),
+        F.sum("total_amount").alias("total_revenue"),
+        F.round(F.avg("fare_amount"), 2).alias("average_fare"),
+        F.round(F.avg("trip_distance"), 2).alias("average_distance"),
+        F.round(F.avg("trip_duration_minutes"), 2).alias("average_duration"))
+    susp = (silver_df.filter(F.col("quality_status") == "SUSPICIOUS").groupBy(*keys)
+            .agg(F.count("*").alias("suspicious_trip_count")))
+    return (perf.join(susp, keys, "left")          # ambos lados con la misma granularidad: la clave es única
+            .withColumn("suspicious_trip_count", F.coalesce(F.col("suspicious_trip_count"), F.lit(0)))
+            .select(*keys, "total_trips", "total_revenue", "average_fare", "average_distance",
+                    "average_duration", "suspicious_trip_count"))
