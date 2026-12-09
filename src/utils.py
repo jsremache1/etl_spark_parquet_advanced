@@ -36,7 +36,7 @@ def get_spark(cfg, app_name="etl_taxi"):
             .config("spark.driver.memory", s["driver_memory"])
             .config("spark.sql.shuffle.partitions", s["shuffle_partitions"])
             .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
-            .getOrCreate())
+            .config("spark.driver.extraJavaOptions", "-Duser.timezone=UTC").getOrCreate())
 
 def jdbc_conf(cfg):
     d = cfg["database"]
