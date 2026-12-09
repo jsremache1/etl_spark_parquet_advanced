@@ -1,0 +1,1327 @@
+##### FIRMAS DE src/
+utils.get_logger(process_id, log_dir='data/audit')
+utils.get_spark(cfg, app_name='etl_taxi')
+utils.jdbc_conf(cfg)
+utils.load_config(path='config/etl_config.yaml')
+utils.new_process_id()
+utils.schema_hash(spark_schema)
+extract.download_tlc(service, ym, raw_root, logger, base_url='https://d37ci6vzurychx.cloudfront.net/trip-data', retries=3)
+extract.fetch_parquet_testing(raw_root, logger, tmp_dir='data/_tmp_parquet_testing')
+extract.make_synthetic_bad_files(raw_root, sample_parquet, logger)
+inventory.build_inventory(spark, raw_root, process_id, logger)
+inventory.check_physical(p)
+inventory.inventory_file(spark, path, raw_root, process_id, logger)
+inventory.save_inventory(df, audit_root='data/audit')
+schema_recovery._classify(path, service, schema_status, deep, spark_status, spark_error)
+schema_recovery._error_class(cat)
+schema_recovery._is_unsupported(msg)
+schema_recovery._num(cols, name)
+schema_recovery._probe(path, deep)
+schema_recovery._recoverability(cat)
+schema_recovery.classify_file(path, service, schema_status=None, deep=False, spark_status=None, spark_error=None)
+schema_recovery.diagnose(real, expected)
+schema_recovery.export_canonical(path='metadata/canonical_schema_trips.json')
+schema_recovery.export_homologation(path='metadata/homologation_matrix.json')
+schema_recovery.export_schema(schema, path)
+schema_recovery.homologation_rows()
+schema_recovery.partition_of(path)
+schema_recovery.quarantine_copy(path, service, qroot='data/quarantine/files')
+schema_recovery.schema_dict(schema)
+schema_recovery.to_canonical(df, service, source_path, process_id)
+transformations.add_derived_fields(df, cfg)
+transformations.add_trip_id(df)
+transformations.build_daily_revenue(gold_trips, daily_quality)
+transformations.build_gold_trips(silver_df)
+transformations.build_location_performance(gold_trips, silver_df)
+transformations.daily_quality_counts(df_rules)
+transformations.flag_duplicates(df)
+transformations.normalize_amounts(df)
+transformations.transform_silver(df, cfg)
+transformations.write_partitioned(df, path, n_files)
+quality_rules.apply_rules(df, rules)
+quality_rules.build_rules(cfg)
+quality_rules.explode_rejections(rej, rules, process_id)
+quality_rules.export_rules(rules, path='metadata/business_rules.json')
+quality_rules.quality_metrics(df, process_id)
+load._url(cfg)
+load.load_all(spark, cfg, log=None, only=None)
+load.load_table(spark, cfg, table, log=None)
+load.read_sql(spark, cfg, sql)
+load.run_sql(spark, cfg, sql)
+
+##### notebooks\01_extraccion.ipynb
+# --- celda 0 ---
+# ubicarse en la raiz del proyecto
+import os, sys
+if os.path.basename(os.getcwd()) == "notebooks":
+    os.chdir("..")
+sys.path.insert(0, os.getcwd())
+print(os.getcwd())
+# --- celda 1 ---
+%%writefile src/extract.py
+
+# extraccion(descarga)
+import shutil, subprocess, time
+from pathlib import Path
+import requests
+
+BASE_URL = "https://d37ci6vzurychx.cloudfront.net/trip-data"
+
+def download_tlc(service, ym, raw_root, logger, base_url=BASE_URL, retries=3):
+    """Descarga un archivo TLC a raw/<servicio>/year=AAAA/month=MM/. Idempotente."""
+    year, month = ym.split("-")
+    dest_dir = Path(raw_root) / service / f"year={year}" / f"month={month}"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{service}_tripdata_{ym}.parquet"
+    if dest.exists() and dest.stat().st_size > 0:
+        logger.info(f"skip (ya existe): {dest.name}")
+        return dest, "SKIPPED_EXISTS"
+    tmp = dest.with_name(dest.name + ".part")   # evita dejar archivos truncados como si fueran buenos
+    url = f"{base_url}/{service}_tripdata_{ym}.parquet"
+    for attempt in range(1, retries + 1):
+        try:
+            with requests.get(url, stream=True, timeout=(10, 120)) as r:
+                r.raise_for_status()
+                with open(tmp, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=1024 * 1024):
+                        f.write(chunk)
+            tmp.replace(dest)
+            logger.info(f"descargado: {dest.name}")
+            return dest, "DOWNLOADED"
+        except Exception as e:
+            logger.error(f"intento {attempt}/{retries} fallo {url}: {e}")
+            time.sleep(2 * attempt)
+    tmp.unlink(missing_ok=True)
+    return None, "DOWNLOAD_FAILED"
+
+def fetch_parquet_testing(raw_root, logger, tmp_dir="data/_tmp_parquet_testing"):
+    """Copia los archivos de bad_data de apache/parquet-testing a raw/bad_parquet/."""
+    dest = Path(raw_root) / "bad_parquet" / "archivos_provenientes_de_apache_parquet_testing"
+    dest.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tmp_dir)
+    try:
+        if not tmp.exists():
+            subprocess.run(["git", "clone", "--depth", "1", "--filter=blob:none", "--sparse",
+                            "https://github.com/apache/parquet-testing.git", str(tmp)],
+                           check=True, capture_output=True, text=True)
+            subprocess.run(["git", "-C", str(tmp), "sparse-checkout", "set", "bad_data"],
+                           check=True, capture_output=True, text=True)
+        copied = []
+        for f in sorted((tmp / "bad_data").glob("*")):
+            if f.is_file():
+                shutil.copy2(f, dest / f.name)
+                copied.append(f.name)
+        logger.info(f"parquet-testing: {len(copied)} archivos copiados")
+        return copied
+    except Exception as e:
+        logger.error(f"no se pudo obtener parquet-testing: {e}")
+        return []
+
+def make_synthetic_bad_files(raw_root, sample_parquet, logger):
+    """Archivos dañados SINTÉTICOS para cubrir categorías que bad_data no tenga. Declararlos así en el informe."""
+    d = Path(raw_root) / "bad_parquet" / "sinteticos"
+    d.mkdir(parents=True, exist_ok=True)
+    data = Path(sample_parquet).read_bytes()
+    (d / "vacio_0bytes.parquet").write_bytes(b"")
+    (d / "truncado_sin_footer.parquet").write_bytes(data[: len(data) // 2])
+    (d / "texto_renombrado.parquet").write_text("esto no es un archivo parquet\n", encoding="utf-8")
+    corrupt = bytearray(data)
+    corrupt[-8:-4] = (10).to_bytes(4, "little")      # longitud de footer falsa, magic bytes intactos
+    (d / "footer_corrupto.parquet").write_bytes(bytes(corrupt))
+    logger.info("archivos sinteticos creados")
+    return sorted(p.name for p in d.iterdir())
+# --- celda 2 ---
+%%writefile src/inventory.py
+
+# inventario
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from pyspark.sql.types import (StructType, StructField, StringType, DoubleType,
+                               IntegerType, LongType, TimestampType)
+from src.utils import schema_hash
+
+INVENTORY_SCHEMA = StructType([
+    StructField("process_id", StringType()),
+    StructField("source_system", StringType()),
+    StructField("service_type", StringType()),
+    StructField("file_name", StringType()),
+    StructField("file_path", StringType()),
+    StructField("file_size_mb", DoubleType()),
+    StructField("partition_year", IntegerType()),
+    StructField("partition_month", IntegerType()),
+    StructField("read_status", StringType()),
+    StructField("record_count", LongType()),
+    StructField("column_count", IntegerType()),
+    StructField("schema_hash", StringType()),
+    StructField("error_message", StringType()),
+    StructField("processed_at", TimestampType()),
+])
+
+def check_physical(p):
+    """Chequeo físico barato antes de Spark: tamaño y magic bytes PAR1."""
+    size = p.stat().st_size
+    if size == 0:
+        return "EMPTY_FILE", "Archivo de 0 bytes"
+    if size < 12:
+        return "INVALID_PARQUET_FORMAT", f"Archivo demasiado pequeño ({size} bytes)"
+    with open(p, "rb") as f:
+        head = f.read(4); f.seek(-4, 2); tail = f.read(4)
+    if head != b"PAR1" or tail != b"PAR1":
+        return "INVALID_PARQUET_FORMAT", "Sin magic bytes PAR1 al inicio o al final"
+    return None, None
+
+def inventory_file(spark, path, raw_root, process_id, logger):
+    p = Path(path)
+    service = p.relative_to(raw_root).parts[0]
+    m = re.search(r"year=(\d{4}).*month=(\d{2})", p.as_posix())
+    row = {
+        "process_id": process_id,
+        "source_system": "apache_parquet_testing" if service == "bad_parquet" else "nyc_tlc",
+        "service_type": service, "file_name": p.name, "file_path": p.as_posix(),
+        "file_size_mb": round(p.stat().st_size / 1024**2, 3),
+        "partition_year": int(m.group(1)) if m else None,
+        "partition_month": int(m.group(2)) if m else None,
+        "read_status": None, "record_count": None, "column_count": None,
+        "schema_hash": None, "error_message": None,
+        "processed_at": datetime.now(timezone.utc),
+    }
+    status, msg = check_physical(p)
+    if status:
+        row["read_status"], row["error_message"] = status, msg
+        logger.warning(f"{p.name}: {status} - {msg}")
+        return row
+    try:
+        df = spark.read.parquet(p.resolve().as_posix())
+        row["column_count"] = len(df.columns)
+        row["schema_hash"] = schema_hash(df.schema)
+        row["record_count"] = df.count()
+        df.limit(1).collect()               # fuerza leer datos reales, no solo el footer
+        row["read_status"] = "OK"
+        logger.info(f"{p.name}: OK ({row['record_count']} filas)")
+    except Exception as e:
+        row["read_status"] = "READ_ERROR"
+        row["error_message"] = str(e)[:500]
+        logger.error(f"{p.name}: READ_ERROR - {str(e)[:300]}")
+    return row
+
+def build_inventory(spark, raw_root, process_id, logger):
+    raw_root = Path(raw_root)
+    files = sorted(f for f in raw_root.rglob("*.parquet") if f.is_file())
+    rows = [inventory_file(spark, f, raw_root, process_id, logger) for f in files]   # un archivo roto no detiene el resto
+    return spark.createDataFrame(rows, schema=INVENTORY_SCHEMA)
+
+def save_inventory(df, audit_root="data/audit"):
+    out = (Path(audit_root) / "audit_file_inventory").resolve().as_posix()
+    df.write.mode("append").parquet(out)    # la auditoría conserva historial: una ejecución = un process_id
+    return out
+# --- celda 3 ---
+# configuracion, Spark y descarga
+from pathlib import Path
+from src.utils import load_config, new_process_id, get_logger, get_spark
+from src.extract import download_tlc, fetch_parquet_testing, make_synthetic_bad_files
+
+cfg = load_config()
+process_id = new_process_id()
+log = get_logger(process_id)
+spark = get_spark(cfg)
+RAW = "data/raw"
+
+resultados = []
+for service in cfg["services"]:
+    for ym in cfg["years_months"][service]:
+        path, estado = download_tlc(service, ym, RAW, log)
+        resultados.append((service, ym, estado))
+        print(service, ym, estado)
+# --- celda 4 ---
+copiados = fetch_parquet_testing(RAW, log)
+print("parquet-testing:", copiados)
+
+muestra = next(Path(RAW, "green").rglob("*.parquet"))
+print("sinteticos:", make_synthetic_bad_files(RAW, muestra, log))
+# --- celda 5 ---
+# inventario
+from src.inventory import build_inventory, save_inventory
+
+inv = build_inventory(spark, RAW, process_id, log)
+inv.select("service_type", "file_name", "file_size_mb", "read_status",
+           "record_count", "column_count", "schema_hash", "error_message").show(60, truncate=45)
+print(save_inventory(inv))
+# --- celda 6 ---
+# lectura de carpetas completas, con y sin mergeSchema
+for service in cfg["services"]:
+    ruta = Path(RAW, service).resolve().as_posix()
+    d1 = spark.read.parquet(ruta)
+    print(f"{service} sin mergeSchema: {len(d1.columns)} columnas -> {d1.columns}")
+    try:
+        d2 = spark.read.option("mergeSchema", "true").parquet(ruta)
+        print(f"{service} con mergeSchema: {len(d2.columns)} columnas")
+        d2.limit(1).collect()
+    except Exception as e:
+        print(f"{service} con mergeSchema FALLO:", str(e)[:400])
+# --- celda 7 ---
+import shutil
+from pathlib import Path
+Path("evidencias").mkdir(exist_ok=True)
+shutil.copy("data/audit/20261201T043105Z-edc90376.log", "evidencias/fase1_log.txt")
+# --- celda 8 ---
+
+
+##### notebooks\02_diagnostico_reconstruccion.ipynb
+# --- celda 0 ---
+# raiz del proyecto
+import os, sys
+if os.path.basename(os.getcwd()) == "notebooks":
+    os.chdir("..")
+sys.path.insert(0, os.getcwd())
+print(os.getcwd())
+# --- celda 1 ---
+# referencias al YAML
+from pathlib import Path
+p = Path("config/etl_config.yaml")
+txt = p.read_text(encoding="utf-8")
+if "schema_reference" not in txt:
+    p.write_text(txt.rstrip() + '\nschema_reference:\n  yellow: "2023-04"\n  green: "2023-02"\n  fhvhv: "2023-01"\n', encoding="utf-8")
+print(p.read_text(encoding="utf-8")[-160:])
+# --- celda 2 ---
+%%writefile src/schema_recovery.py
+
+# diagnosticar diferencias de esquema entre los archivos de origen 
+# (NYC Taxi: yellow, green, fhvhv) y un esquema esperado
+import json, re
+from pathlib import Path
+from pyspark.sql import functions as F
+
+# Esquema canónico: mínimo del enunciado + improvement_surcharge y process_id.
+CANONICAL_FIELDS = [
+    ("trip_id", "string"), ("service_type", "string"), ("vendor_id", "string"),
+    ("pickup_datetime", "timestamp"), ("dropoff_datetime", "timestamp"),
+    ("passenger_count", "int"), ("trip_distance", "double"),
+    ("pickup_location_id", "int"), ("dropoff_location_id", "int"), ("payment_type", "int"),
+    ("fare_amount", "double"), ("extra_amount", "double"), ("mta_tax", "double"),
+    ("tip_amount", "double"), ("tolls_amount", "double"), ("total_amount", "double"),
+    ("congestion_surcharge", "double"), ("airport_fee", "double"),
+    ("improvement_surcharge", "double"),
+    ("year", "int"), ("month", "int"), ("source_file", "string"),
+    ("ingestion_timestamp", "timestamp"), ("quality_status", "string"), ("process_id", "string"),
+]
+
+# canónico -> columna de origen (en minúsculas). Lo que no esté aquí queda NULL controlado.
+MAPPINGS = {
+    "yellow": {"vendor_id": "vendorid", "pickup_datetime": "tpep_pickup_datetime",
+               "dropoff_datetime": "tpep_dropoff_datetime", "passenger_count": "passenger_count",
+               "trip_distance": "trip_distance", "pickup_location_id": "pulocationid",
+               "dropoff_location_id": "dolocationid", "payment_type": "payment_type",
+               "fare_amount": "fare_amount", "extra_amount": "extra", "mta_tax": "mta_tax",
+               "tip_amount": "tip_amount", "tolls_amount": "tolls_amount", "total_amount": "total_amount",
+               "congestion_surcharge": "congestion_surcharge", "airport_fee": "airport_fee",
+               "improvement_surcharge": "improvement_surcharge"},
+    "green":  {"vendor_id": "vendorid", "pickup_datetime": "lpep_pickup_datetime",
+               "dropoff_datetime": "lpep_dropoff_datetime", "passenger_count": "passenger_count",
+               "trip_distance": "trip_distance", "pickup_location_id": "pulocationid",
+               "dropoff_location_id": "dolocationid", "payment_type": "payment_type",
+               "fare_amount": "fare_amount", "extra_amount": "extra", "mta_tax": "mta_tax",
+               "tip_amount": "tip_amount", "tolls_amount": "tolls_amount", "total_amount": "total_amount",
+               "congestion_surcharge": "congestion_surcharge",
+               "improvement_surcharge": "improvement_surcharge"},
+    "fhvhv":  {"vendor_id": "hvfhs_license_num", "pickup_datetime": "pickup_datetime",
+               "dropoff_datetime": "dropoff_datetime", "trip_distance": "trip_miles",
+               "pickup_location_id": "pulocationid", "dropoff_location_id": "dolocationid",
+               "fare_amount": "base_passenger_fare", "tip_amount": "tips", "tolls_amount": "tolls",
+               "congestion_surcharge": "congestion_surcharge", "airport_fee": "airport_fee"},
+}
+
+GENERATED = {"trip_id": "se genera en Fase 4", "service_type": "literal del servicio",
+             "year": "carpeta year=", "month": "carpeta month=", "source_file": "nombre del archivo",
+             "ingestion_timestamp": "current_timestamp()", "quality_status": "se asigna en Fase 5",
+             "process_id": "parámetro de ejecución"}
+
+def schema_dict(schema):
+    return {f.name: f.dataType.simpleString() for f in schema.fields}
+
+def export_schema(schema, path):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(schema_dict(schema), indent=2), encoding="utf-8")
+
+def partition_of(path):
+    m = re.search(r"year=(\d{4}).*month=(\d{2})", Path(path).as_posix())
+    return (int(m.group(1)), int(m.group(2))) if m else (None, None)
+
+def diagnose(real, expected):
+    """Compara esquema real vs esperado ignorando mayúsculas en los nombres."""
+    r = {k.lower(): (k, v) for k, v in real.items()}
+    e = {k.lower(): (k, v) for k, v in expected.items()}
+    missing = [e[k][0] for k in e if k not in r]
+    extra = [r[k][0] for k in r if k not in e]
+    case_diff = {r[k][0]: e[k][0] for k in r if k in e and r[k][0] != e[k][0]}
+    type_diff = {e[k][0]: [e[k][1], r[k][1]] for k in r if k in e and r[k][1] != e[k][1]}
+    dup_names = len(r) != len(real)
+    if missing:
+        status = "RECUPERABLE_MISSING_COLUMNS"
+    elif extra or case_diff or dup_names:
+        status = "RECUPERABLE_SCHEMA_MISMATCH"
+    elif type_diff:
+        status = "RECUPERABLE_TYPE_CASTING"
+    else:
+        status = "SCHEMA_OK"
+    return {"missing": missing, "extra": extra, "case_diff": case_diff,
+            "type_diff": type_diff, "status": status}
+
+def _num(cols, name):
+    return F.col(name).cast("double") if name in cols else F.lit(None).cast("double")
+
+def to_canonical(df, service, source_path, process_id):
+    """Reconstruye un archivo al esquema canónico. Lo que no se puede convertir queda NULL (lo detecta Fase 5)."""
+    year, month = partition_of(source_path)
+    df = df.toDF(*[c.lower() for c in df.columns])     # normaliza nombres antes de mapear
+    cols = set(df.columns)
+    m = MAPPINGS[service]
+    exprs = []
+    for name, dtype in CANONICAL_FIELDS:
+        if name == "service_type":          e = F.lit(service)
+        elif name == "source_file":         e = F.lit(Path(source_path).name)
+        elif name == "year":                e = F.lit(year)
+        elif name == "month":               e = F.lit(month)
+        elif name == "ingestion_timestamp": e = F.current_timestamp()
+        elif name == "process_id":          e = F.lit(process_id)
+        elif name == "total_amount" and service == "fhvhv":
+            e = (_num(cols, "base_passenger_fare")
+                 + F.coalesce(_num(cols, "tolls"), F.lit(0.0))
+                 + F.coalesce(_num(cols, "sales_tax"), F.lit(0.0)))
+        elif name in m and m[name] in cols: e = F.col(m[name])
+        else:                               e = F.lit(None)      # columna ausente -> nulo controlado
+        exprs.append(e.cast(dtype).alias(name))
+    return df.select(*exprs)
+
+def homologation_rows():
+    rows = []
+    for name, dtype in CANONICAL_FIELDS:
+        def src(s):
+            if name == "total_amount" and s == "fhvhv":
+                return "base_passenger_fare + tolls + sales_tax"
+            if name in GENERATED and name != "total_amount":
+                return GENERATED[name]
+            return MAPPINGS[s].get(name, "NULL (ausente)")
+        rows.append((name, dtype, src("yellow"), src("green"), src("fhvhv")))
+    return rows
+
+def export_canonical(path="metadata/canonical_schema_trips.json"):
+    Path(path).write_text(json.dumps([{"name": n, "type": t} for n, t in CANONICAL_FIELDS],
+                                     indent=2), encoding="utf-8")
+
+def export_homologation(path="metadata/homologation_matrix.json"):
+    cols = ["canonical", "type", "yellow", "green", "fhvhv"]
+    Path(path).write_text(json.dumps([dict(zip(cols, r)) for r in homologation_rows()],
+                                     indent=2, ensure_ascii=False), encoding="utf-8")
+# --- celda 3 ---
+# Spark y esquemas esperados
+from src.utils import load_config, new_process_id, get_logger, get_spark, schema_hash
+from src.schema_recovery import *
+
+cfg = load_config()
+process_id = new_process_id()
+log = get_logger(process_id)
+spark = get_spark(cfg)
+RAW = "data/raw"
+
+def raw_file(service, ym):
+    y, m = ym.split("-")
+    return Path(RAW, service, f"year={y}", f"month={m}", f"{service}_tripdata_{ym}.parquet")
+
+expected = {}
+for service, ym in cfg["schema_reference"].items():
+    schema = spark.read.parquet(raw_file(service, ym).resolve().as_posix()).schema
+    export_schema(schema, f"metadata/expected_schema_{service}.json")
+    expected[service] = schema_dict(schema)
+    print(f"{service}: referencia {ym}, {len(expected[service])} columnas")
+# --- celda 4 ---
+# diagnostico de cada archivo
+import json
+from datetime import datetime, timezone
+from pyspark.sql.types import StructType, StructField, StringType, TimestampType
+
+DIAG_SCHEMA = StructType(
+    [StructField(n, StringType()) for n in ["process_id", "service_type", "file_name", "schema_hash",
+     "schema_status", "missing_columns", "extra_columns", "case_diff", "type_diff"]]
+    + [StructField("processed_at", TimestampType())])
+
+filas = []
+for service in cfg["services"]:
+    for ym in cfg["years_months"][service]:
+        p = raw_file(service, ym)
+        try:
+            schema = spark.read.parquet(p.resolve().as_posix()).schema
+            d = diagnose(schema_dict(schema), expected[service])
+            h = schema_hash(schema)
+        except Exception as e:
+            d = {"missing": [], "extra": [], "case_diff": {}, "type_diff": {}, "status": "UNREADABLE"}
+            h = None
+            log.error(f"{p.name}: no se pudo leer el esquema: {str(e)[:200]}")
+        log.info(f"{p.name}: {d['status']}")
+        print(f"{p.name} | {h} | {d['status']}")
+        for c, (a, b) in d["type_diff"].items():  print(f"     tipo {c}: esperado {a}, real {b}")
+        for r_, e_ in d["case_diff"].items():      print(f"     nombre {r_} (esperado {e_})")
+        if d["missing"]: print(f"     faltan: {d['missing']}")
+        if d["extra"]:   print(f"     extra: {d['extra']}")
+        filas.append((process_id, service, p.name, h, d["status"], json.dumps(d["missing"]),
+                      json.dumps(d["extra"]), json.dumps(d["case_diff"]), json.dumps(d["type_diff"]),
+                      datetime.now(timezone.utc)))
+
+diag = spark.createDataFrame(filas, schema=DIAG_SCHEMA)
+diag.write.mode("append").parquet(Path("data/audit/audit_schema_diagnosis").resolve().as_posix())
+diag.groupBy("service_type", "schema_hash", "schema_status").count().orderBy("service_type").show(truncate=False)
+# --- celda 5 ---
+# esquema canonico y matriz de homologacion
+export_canonical()
+export_homologation()
+spark.createDataFrame(homologation_rows(), ["canonical", "type", "yellow", "green", "fhvhv"]) \
+     .show(30, truncate=False)
+# --- celda 6 ---
+# construccion de los 11 archivos y verificacion
+from functools import reduce
+
+frames = []
+for service in cfg["services"]:
+    for ym in cfg["years_months"][service]:
+        p = raw_file(service, ym)
+        c = to_canonical(spark.read.parquet(p.resolve().as_posix()), service, p.as_posix(), process_id)
+        real = [(f.name, f.dataType.simpleString()) for f in c.schema.fields]
+        assert real == CANONICAL_FIELDS, f"{p.name} no coincide con el esquema canónico"
+        frames.append(c)
+print("los 11 archivos cumplen el esquema canónico")
+
+unificado = reduce(lambda a, b: a.unionByName(b), frames)
+unificado.groupBy("service_type", "year", "month").count().orderBy("service_type", "year", "month").show(20)
+
+# Conciliación contra el inventario de la Fase 1 (sin duplicar archivos por reejecuciones)
+inv = (spark.read.parquet(Path("data/audit/audit_file_inventory").resolve().as_posix())
+       .filter("read_status = 'OK' AND service_type IN ('yellow','green','fhvhv')")
+       .dropDuplicates(["file_name"]))
+total_inv = inv.agg({"record_count": "sum"}).collect()[0][0]
+total_can = unificado.count()
+print("inventario:", total_inv, "| canónico:", total_can, "| coinciden:", total_inv == total_can)
+# --- celda 7 ---
+%%writefile src/file_probe.py
+# lector aislado
+"""Sondea un Parquet en un proceso aparte: un archivo dañado no puede tumbar el pipeline."""
+import json, sys
+import pyarrow.parquet as pq
+
+def probe(path, deep=True):
+    out = {"opened": False}
+    try:
+        pf = pq.ParquetFile(path)
+        meta = pf.metadata
+        try:
+            names = list(pf.schema_arrow.names)
+        except Exception:
+            names = list(pf.schema.names)
+        out.update(opened=True, rows_metadata=meta.num_rows, cols_total=meta.num_columns,
+                   rg_total=meta.num_row_groups, columns=names)
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {str(e)[:300]}"
+        return out
+    if not deep or meta.num_rows == 0:
+        return out
+    col_ok = {n: True for n in names}
+    rows_rec = rg_ok = 0
+    errs = []
+    for i in range(meta.num_row_groups):
+        n_rows = meta.row_group(i).num_rows
+        try:
+            pf.read_row_group(i)
+            rows_rec += n_rows
+            rg_ok += 1
+        except Exception as e:
+            errs.append(f"row_group {i}: {type(e).__name__}: {str(e)[:150]}")
+            for n in names:
+                try:
+                    pf.read_row_group(i, columns=[n])
+                except Exception:
+                    col_ok[n] = False
+    out.update(rows_recovered=rows_rec, rg_ok=rg_ok, cols_recovered=sum(col_ok.values()), errors=errs[:3])
+    return out
+
+if __name__ == "__main__":
+    print(json.dumps(probe(sys.argv[1], deep=(len(sys.argv) < 3 or sys.argv[2] == "1"))))
+# --- celda 8 ---
+%%writefile -a src/schema_recovery.py
+
+# ---------- Fase 3: clasificación de archivos y cuarentena ----------
+import shutil, subprocess, sys
+
+PROBE = Path(__file__).with_name("file_probe.py")
+TRIP_PICKUP_NAMES = {"tpep_pickup_datetime", "lpep_pickup_datetime", "pickup_datetime"}
+
+ACTIONS = {
+    "NOT_RECOVERABLE_EMPTY_FILE": "Solicitar reenvío al proveedor; no hay datos que recuperar",
+    "NOT_RECOVERABLE_CORRUPT_METADATA": "Solicitar reenvío al proveedor; conservar copia como evidencia del fallo",
+    "NOT_RECOVERABLE_UNSUPPORTED_FORMAT": "Verificar el formato real del origen; convertir a Parquet válido o descartar",
+    "PARTIALLY_RECOVERABLE": "Conservar lo recuperado como evidencia, solicitar reenvío y reprocesar al recibirlo",
+    "RECUPERABLE_SCHEMA_MISMATCH": "Homologar al esquema canónico (renombrar, convertir tipos) y reprocesar",
+    "RECUPERABLE_MISSING_COLUMNS": "Rellenar columnas ausentes con NULL controlado y registrar la omisión",
+    "RECUPERABLE_TYPE_CASTING": "Convertir tipos al esquema canónico y revisar los nulos generados",
+    "SCHEMA_OK": "Ninguna: se procesa hacia bronze",
+}
+
+def _is_unsupported(msg):
+    m = (msg or "").lower()
+    return any(k in m for k in ("not implemented", "unsupported", "not supported", "codec", "unknown compression"))
+
+def _error_class(cat):
+    if cat.startswith("NOT_RECOVERABLE") or cat == "PARTIALLY_RECOVERABLE":
+        return "FISICO"
+    return "ESQUEMA" if cat.startswith("RECUPERABLE") else "NINGUNO"
+
+def _recoverability(cat):
+    if cat.startswith("NOT_RECOVERABLE"):
+        return "NO_RECUPERABLE"
+    return "PARCIAL" if cat == "PARTIALLY_RECOVERABLE" else "RECUPERABLE"
+
+def _probe(path, deep):
+    try:
+        proc = subprocess.run([sys.executable, str(PROBE), str(path), "1" if deep else "0"],
+                              capture_output=True, text=True, timeout=180)
+        if proc.returncode != 0:
+            return {"opened": False,
+                    "error": f"el lector terminó de forma anormal (código {proc.returncode}): {proc.stderr[-200:]}"}
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+    except subprocess.TimeoutExpired:
+        return {"opened": False, "error": "tiempo de espera agotado al leer el archivo"}
+    except Exception as e:
+        return {"opened": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}
+
+def _classify(path, service, schema_status, deep, spark_status, spark_error):
+    p = Path(path)
+    res = {"rows_metadata": None, "rows_recovered": None, "cols_total": None, "cols_recovered": None}
+
+    def done(cat, decision, stage, exc, detail=None, action=None):
+        if spark_status:
+            detail = (detail + " | " if detail else "") + f"Spark: {spark_status}" + \
+                     (f" ({spark_error[:120]})" if spark_error else "")
+        res.update(category=cat, decision=decision, failed_stage=stage, exception=exc, detail=detail,
+                   recommended_action=action or ACTIONS[cat],
+                   error_class=_error_class(cat), recoverability=_recoverability(cat))
+        return res
+
+    size = p.stat().st_size
+    if size == 0:
+        return done("NOT_RECOVERABLE_EMPTY_FILE", "QUARANTINE", "extraction", "Archivo de 0 bytes")
+    with open(p, "rb") as f:
+        head = f.read(4)
+        f.seek(max(size - 4, 0))
+        tail = f.read(4)
+    if head != b"PAR1":
+        return done("NOT_RECOVERABLE_UNSUPPORTED_FORMAT", "QUARANTINE", "extraction",
+                    "No es un archivo Parquet: no empieza con los magic bytes PAR1")
+    if size < 12 or tail != b"PAR1":
+        return done("NOT_RECOVERABLE_CORRUPT_METADATA", "QUARANTINE", "extraction",
+                    "Archivo truncado: falta el footer (no termina en PAR1)")
+
+    info = _probe(p, deep)
+    if not info.get("opened"):
+        msg = info.get("error", "error desconocido")
+        cat = "NOT_RECOVERABLE_UNSUPPORTED_FORMAT" if _is_unsupported(msg) else "NOT_RECOVERABLE_CORRUPT_METADATA"
+        return done(cat, "QUARANTINE", "extraction", msg)
+    res.update(rows_metadata=info["rows_metadata"], cols_total=info["cols_total"])
+    if info["rows_metadata"] == 0:
+        return done("NOT_RECOVERABLE_EMPTY_FILE", "QUARANTINE", "extraction",
+                    "Parquet válido pero con 0 filas en el footer")
+
+    detail = None
+    if deep:
+        res.update(rows_recovered=info["rows_recovered"], cols_recovered=info["cols_recovered"])
+        detail = (f"{info['rg_ok']}/{info['rg_total']} grupos de filas legibles; "
+                  f"{info['cols_recovered']}/{info['cols_total']} columnas legibles")
+        if info["rows_recovered"] < info["rows_metadata"]:
+            exc = " | ".join(info.get("errors", []))
+            if info["rows_recovered"] == 0 and info["cols_recovered"] == 0:
+                cat = "NOT_RECOVERABLE_UNSUPPORTED_FORMAT" if _is_unsupported(exc) else "NOT_RECOVERABLE_CORRUPT_METADATA"
+                return done(cat, "QUARANTINE", "extraction", exc, detail)
+            return done("PARTIALLY_RECOVERABLE", "QUARANTINE", "extraction", exc, detail)
+        cols = [c.lower() for c in info.get("columns", [])]
+        if not (set(cols) & TRIP_PICKUP_NAMES):
+            return done("RECUPERABLE_SCHEMA_MISMATCH", "QUARANTINE", "schema_recovery",
+                        f"Esquema fuera del dominio de viajes: {cols[:8]}", detail,
+                        action="Datos legibles pero ajenos al dominio de viajes: conservar como evidencia de pruebas, no ingerir")
+
+    cat = schema_status if schema_status in ("RECUPERABLE_SCHEMA_MISMATCH", "RECUPERABLE_MISSING_COLUMNS",
+                                             "RECUPERABLE_TYPE_CASTING") else "SCHEMA_OK"
+    return done(cat, "INGEST", None, None, detail)
+
+def classify_file(path, service, schema_status=None, deep=False, spark_status=None, spark_error=None):
+    """Nunca lanza excepciones: un archivo problemático no puede detener el pipeline."""
+    try:
+        return _classify(path, service, schema_status, deep, spark_status, spark_error)
+    except Exception as e:
+        cat = "NOT_RECOVERABLE_CORRUPT_METADATA"
+        return {"category": cat, "decision": "QUARANTINE", "failed_stage": "extraction",
+                "exception": f"Error inesperado al clasificar: {type(e).__name__}: {str(e)[:200]}",
+                "rows_metadata": None, "rows_recovered": None, "cols_total": None, "cols_recovered": None,
+                "detail": None, "recommended_action": ACTIONS[cat],
+                "error_class": _error_class(cat), "recoverability": _recoverability(cat)}
+
+def quarantine_copy(path, service, qroot="data/quarantine/files"):
+    """Copia el archivo a cuarentena; el original queda intacto en raw/."""
+    dest = Path(qroot) / service
+    dest.mkdir(parents=True, exist_ok=True)
+    target = dest / Path(path).name
+    try:
+        shutil.copy2(path, target)
+        return target.as_posix()
+    except Exception as e:
+        return f"COPIA_FALLIDA: {e}"
+# --- celda 9 ---
+# clasificar los 24 archivos y guardarlos
+import importlib
+import src.schema_recovery as sr
+importlib.reload(sr)
+from src.schema_recovery import classify_file, quarantine_copy
+
+from datetime import datetime, timezone
+from pyspark.sql import functions as F
+from pyspark.sql.types import (StructType, StructField, StringType, LongType, IntegerType, TimestampType)
+
+def latest_rows(table):
+    df = spark.read.parquet(Path("data/audit", table).resolve().as_posix())
+    pid = df.orderBy(F.col("processed_at").desc()).first()["process_id"]
+    return df.filter(F.col("process_id") == pid).collect()
+
+schema_status = {r["file_name"]: r["schema_status"] for r in latest_rows("audit_schema_diagnosis")}
+inv_info = {r["file_name"]: (r["read_status"], r["error_message"]) for r in latest_rows("audit_file_inventory")}
+
+CLS_SCHEMA = StructType(
+    [StructField(n, StringType()) for n in ["process_id", "service_type", "file_name", "file_path", "category",
+                                            "decision", "error_class", "recoverability", "failed_stage",
+                                            "exception_captured", "recommended_action"]]
+    + [StructField("rows_metadata", LongType()), StructField("rows_recovered", LongType()),
+       StructField("cols_total", IntegerType()), StructField("cols_recovered", IntegerType()),
+       StructField("recovery_detail", StringType()), StructField("quarantine_copy_path", StringType()),
+       StructField("processed_at", TimestampType())])
+
+rows = []
+for f in sorted(Path(RAW).rglob("*.parquet")):
+    service = f.relative_to(RAW).parts[0]
+    st, err = inv_info.get(f.name, (None, None))
+    r = classify_file(f, service, schema_status.get(f.name), deep=(service == "bad_parquet"),
+                      spark_status=st, spark_error=err)
+    copia = quarantine_copy(f, service) if r["decision"] == "QUARANTINE" else None
+    (log.warning if r["decision"] == "QUARANTINE" else log.info)(
+        f"{f.name}: {r['category']} -> {r['decision']} | {r['exception']}")
+    rows.append((process_id, service, f.name, f.as_posix(), r["category"], r["decision"], r["error_class"],
+                 r["recoverability"], r["failed_stage"], r["exception"], r["recommended_action"],
+                 r["rows_metadata"], r["rows_recovered"], r["cols_total"], r["cols_recovered"],
+                 r["detail"], copia, datetime.now(timezone.utc)))
+
+cls = spark.createDataFrame(rows, schema=CLS_SCHEMA)
+cls.write.mode("append").parquet(Path("data/audit/audit_file_classification").resolve().as_posix())
+(cls.filter("decision = 'QUARANTINE'")
+    .withColumnRenamed("category", "rejection_reason")
+    .select("process_id", "service_type", "file_name", "file_path", "quarantine_copy_path", "rejection_reason",
+            "exception_captured", "failed_stage", "recommended_action", "rows_metadata", "rows_recovered",
+            "recovery_detail", "processed_at")
+    .write.mode("append").parquet(Path("data/quarantine/quarantined_files").resolve().as_posix()))
+print("clasificados:", len(rows))
+# --- celda 10 ---
+# evidencia
+cls.select("service_type", "file_name", "category", "decision", "rows_metadata", "rows_recovered",
+           "cols_total", "cols_recovered").show(40, truncate=38)
+cls.groupBy("decision", "category", "error_class", "recoverability").count() \
+   .orderBy("decision", "category").show(truncate=False)
+
+for r in cls.filter("decision = 'QUARANTINE'").collect():
+    print(f"\n{r['file_name']}  [{r['category']}]  etapa: {r['failed_stage']}")
+    print("   excepción :", r["exception_captured"])
+    print("   recuperado:", r["recovery_detail"])
+    print("   acción    :", r["recommended_action"])
+# --- celda 11 ---
+p = Path("src/schema_recovery.py")
+t = p.read_text(encoding="utf-8")
+t = t.replace('"not supported", "codec"', '"not supported", "does not support", "codec"')
+p.write_text(t, encoding="utf-8")
+# --- celda 12 ---
+
+
+##### notebooks\03_transformacion_validacion.ipynb
+# --- celda 0 ---
+import os, sys
+if os.path.basename(os.getcwd()) == "notebooks":
+    os.chdir("..")
+sys.path.insert(0, os.getcwd())
+print(os.getcwd())
+# --- celda 1 ---
+# parametros nuevos en el YAML
+from pathlib import Path
+p = Path("config/etl_config.yaml")
+t = p.read_text(encoding="utf-8")
+if "airport_zone_ids" not in t:
+    t = t.rstrip() + '\nairport_zone_ids: [1, 132, 138]\ndate_limits:\n  min_pickup_date: "2009-01-01"\n  max_pickup_date: "2026-12-01"\n'
+    p.write_text(t, encoding="utf-8")
+print(p.read_text(encoding="utf-8")[-200:])
+# --- celda 2 ---
+%%writefile src/transformations.py
+
+#transformaciones
+from pathlib import Path
+from pyspark.sql import functions as F, Window
+
+AMOUNT_COLS = ["fare_amount", "extra_amount", "mta_tax", "tip_amount", "tolls_amount",
+               "total_amount", "congestion_surcharge", "airport_fee", "improvement_surcharge"]
+
+KEY_COLS = ["service_type", "vendor_id", "pickup_datetime", "dropoff_datetime", "pickup_location_id",
+            "dropoff_location_id", "passenger_count", "trip_distance", "fare_amount", "tip_amount",
+            "tolls_amount", "total_amount"]
+
+def add_trip_id(df):
+    """Hash determinista: mismo viaje -> mismo trip_id en cualquier ejecución."""
+    parts = [F.coalesce(F.col(c).cast("string"), F.lit("~")) for c in KEY_COLS]
+    return df.withColumn("trip_id", F.substring(F.sha2(F.concat_ws("|", *parts), 256), 1, 32))
+
+def flag_duplicates(df):
+    """Marca duplicados técnicos (no los elimina): rank > 1 se rechaza en Fase 5."""
+    w = Window.partitionBy("trip_id").orderBy("pickup_datetime")
+    return df.withColumn("duplicate_rank", F.row_number().over(w))
+
+def add_derived_fields(df, cfg):
+    r = cfg["rules"]
+    airports = cfg["airport_zone_ids"]
+    max_date = cfg["date_limits"]["max_pickup_date"]
+    secs = F.unix_timestamp("dropoff_datetime") - F.unix_timestamp("pickup_datetime")
+    df = (df
+        .withColumn("trip_duration_minutes", F.round(secs / 60, 2))
+        .withColumn("average_speed_mph",
+            F.when(F.col("trip_duration_minutes") > 0,
+                   F.round(F.col("trip_distance") / (F.col("trip_duration_minutes") / 60), 2)))
+        .withColumn("fare_per_mile",
+            F.when(F.col("trip_distance") > 0, F.round(F.col("fare_amount") / F.col("trip_distance"), 2)))
+        .withColumn("tip_percentage",
+            F.when(F.col("fare_amount") > 0, F.round(F.col("tip_amount") / F.col("fare_amount") * 100, 2)))
+        .withColumn("is_airport_trip", F.coalesce(
+            F.col("pickup_location_id").isin(airports) | F.col("dropoff_location_id").isin(airports)
+            | (F.col("airport_fee") > 0), F.lit(False)))
+        .withColumn("processing_date", F.current_date()))
+    rules = {
+        "S_DISTANCE": F.col("trip_distance") <= r["min_distance"],
+        "S_TOTAL_NONPOSITIVE": F.col("total_amount") <= 0,
+        "S_FARE_NEGATIVE": F.col("fare_amount") < 0,
+        "S_DURATION_NONPOSITIVE": F.col("trip_duration_minutes") <= 0,
+        "S_DURATION_TOO_LONG": F.col("trip_duration_minutes") > r["max_trip_minutes"],
+        "S_SPEED": F.col("average_speed_mph") > r["max_speed_mph"],
+        "S_TIP_PCT": F.col("tip_percentage") > r["max_tip_pct"],
+        "S_DATE_ORDER": F.col("pickup_datetime") > F.col("dropoff_datetime"),
+        "S_FUTURE_PICKUP": F.col("pickup_datetime") > F.lit(max_date).cast("timestamp"),
+    }
+    flags = [F.when(cond, F.lit(name)) for name, cond in rules.items()]
+    df = df.withColumn("suspicious_reasons", F.filter(F.array(*flags), lambda x: x.isNotNull()))
+    return df.withColumn("is_suspicious_trip", F.size("suspicious_reasons") > 0)
+
+def normalize_amounts(df):
+    for c in AMOUNT_COLS:
+        df = df.withColumn(c, F.round(F.col(c), 2).cast("decimal(12,2)"))
+    return df
+
+def transform_silver(df, cfg):
+    df = add_trip_id(df)
+    df = flag_duplicates(df)
+    df = add_derived_fields(df, cfg)      # usa los importes originales (double) antes de normalizarlos
+    df = normalize_amounts(df)
+    return df.withColumn("quality_status", F.lit("PENDING_VALIDATION"))
+
+def write_partitioned(df, path, n_files):
+    (df.coalesce(n_files).write.mode("overwrite")
+       .partitionBy("service_type", "year", "month")
+       .parquet(Path(path).resolve().as_posix()))
+# --- celda 3 ---
+#preparacion y archivos a corregir
+import time
+from pyspark.sql import functions as F
+from src.utils import load_config, new_process_id, get_logger, get_spark
+from src.schema_recovery import to_canonical, partition_of
+from src.transformations import *
+
+cfg = load_config()
+process_id = new_process_id()
+log = get_logger(process_id)
+spark = get_spark(cfg)
+n_files = cfg["spark"]["output_files_per_partition"]
+
+cls = spark.read.parquet(Path("data/audit/audit_file_classification").resolve().as_posix())
+last = cls.orderBy(F.col("processed_at").desc()).first()["process_id"]
+ingest = (cls.filter((F.col("process_id") == last) & (F.col("decision") == "INGEST"))
+             .select("service_type", "file_name", "file_path", "rows_metadata")
+             .orderBy("service_type", "file_name").collect())
+total_footer = sum(r["rows_metadata"] for r in ingest)
+print(len(ingest), "archivos a ingerir | filas según footer:", total_footer)
+# --- celda 4 ---
+#raw a bronze, archivo por archivo
+resultados = []
+for r in ingest:
+    p = Path(r["file_path"])
+    t0 = time.time()
+    try:
+        df = to_canonical(spark.read.parquet(p.resolve().as_posix()), r["service_type"], p.as_posix(), process_id)
+        write_partitioned(df, "data/bronze/trips", n_files)
+        estado = "BRONZE_OK"
+        log.info(f"{p.name}: bronze escrito")
+    except Exception as e:
+        estado = "BRONZE_ERROR"
+        log.error(f"{p.name}: {str(e)[:300]}")
+    resultados.append((p.name, estado, round(time.time() - t0, 1)))
+    print(p.name, estado, f"{resultados[-1][2]} s")
+
+bronze_path = Path("data/bronze/trips").resolve().as_posix()
+bronze_total = spark.read.parquet(bronze_path).count()
+print("bronze:", bronze_total, "| footer:", total_footer, "| coinciden:", bronze_total == total_footer)
+# --- celda 5 ---
+# bronze a silver transformado (particion)
+bronze = spark.read.parquet(bronze_path)
+partitions = sorted({(r["service_type"], *partition_of(r["file_path"])) for r in ingest})
+for service, y, m in partitions:
+    t0 = time.time()
+    part = bronze.filter((F.col("service_type") == service) & (F.col("year") == y) & (F.col("month") == m))
+    write_partitioned(transform_silver(part, cfg), "data/silver/trips_transformed", n_files)
+    log.info(f"silver transformado: {service} {y}-{m:02d}")
+    print(service, y, m, f"{round(time.time() - t0, 1)} s")
+
+silver_t = spark.read.parquet(Path("data/silver/trips_transformed").resolve().as_posix())
+silver_total = silver_t.count()
+print("silver:", silver_total, "| bronze:", bronze_total, "| coinciden:", silver_total == bronze_total)
+# --- celda 6 ---
+silver_t.groupBy("service_type").agg(
+    F.count("*").alias("filas"),
+    F.sum(F.col("is_suspicious_trip").cast("int")).alias("sospechosos"),
+    F.sum((F.col("duplicate_rank") > 1).cast("int")).alias("duplicados"),
+    F.sum(F.col("is_airport_trip").cast("int")).alias("aeropuerto")).show()
+
+silver_t.select(F.explode("suspicious_reasons").alias("regla")) \
+        .groupBy("regla").count().orderBy(F.desc("count")).show(truncate=False)
+
+silver_t.select("trip_id", "service_type", "trip_duration_minutes", "average_speed_mph", "fare_per_mile",
+                "tip_percentage", "is_airport_trip", "is_suspicious_trip", "suspicious_reasons") \
+        .show(8, truncate=40)
+
+# Evidencia de optimización: poda de particiones y columnas
+q = (spark.read.parquet(bronze_path)
+        .filter((F.col("service_type") == "yellow") & (F.col("year") == 2023) & (F.col("month") == 1))
+        .select("pickup_datetime", "total_amount"))
+q.explain(True)
+# --- celda 7 ---
+q2 = (spark.read.parquet(bronze_path)
+        .filter((F.col("service_type") == "yellow") & (F.col("year") == 2023)
+                & (F.col("month") == 1) & (F.col("total_amount") > 100))
+        .select("pickup_datetime", "total_amount"))
+q2.explain()
+# --- celda 8 ---
+%%writefile src/quality_rules.py
+
+# reglas
+import json
+from pathlib import Path
+from pyspark.sql import functions as F
+
+def build_rules(cfg):
+    r, d = cfg["rules"], cfg["date_limits"]
+
+    def rule(name, column, cond, rtype, tech, biz, value_expr=None):
+        return {"name": name, "column": column, "condition": cond, "action": "REJECT",
+                "stage": "quality_validation", "type": rtype,
+                "value_expr": value_expr or f"coalesce(cast({column} as string), 'NULL')",
+                "technical_reason": tech, "business_reason": biz}
+
+    return [
+        rule("R_NULL_PICKUP", "pickup_datetime", "pickup_datetime IS NULL", "NULL_CRITICAL",
+             "pickup_datetime es nulo o no se pudo convertir a timestamp", "Sin fecha de recogida no se puede ubicar el viaje"),
+        rule("R_NULL_DROPOFF", "dropoff_datetime", "dropoff_datetime IS NULL", "NULL_CRITICAL",
+             "dropoff_datetime es nulo o no se pudo convertir a timestamp", "Sin fecha de bajada no se puede calcular la duración"),
+        rule("R_NULL_PU_LOCATION", "pickup_location_id", "pickup_location_id IS NULL", "NULL_CRITICAL",
+             "pickup_location_id es nulo", "Sin zona de origen el viaje no entra en el análisis por zonas"),
+        rule("R_NULL_DO_LOCATION", "dropoff_location_id", "dropoff_location_id IS NULL", "NULL_CRITICAL",
+             "dropoff_location_id es nulo", "Sin zona de destino el viaje no entra en el análisis por zonas"),
+        rule("R_NULL_DISTANCE", "trip_distance", "trip_distance IS NULL", "NULL_CRITICAL",
+             "trip_distance es nulo", "Sin distancia no se pueden calcular velocidad ni tarifa por milla"),
+        rule("R_NULL_TOTAL", "total_amount", "total_amount IS NULL", "NULL_CRITICAL",
+             "total_amount es nulo", "Sin monto total el ingreso del viaje no se puede contabilizar"),
+        rule("R_DATE_ORDER", "pickup_datetime,dropoff_datetime", "pickup_datetime > dropoff_datetime", "DATE_INVALID",
+             "pickup_datetime es posterior a dropoff_datetime", "Un viaje no puede terminar antes de empezar",
+             "concat(cast(pickup_datetime as string), ' > ', cast(dropoff_datetime as string))"),
+        rule("R_DATE_RANGE", "pickup_datetime",
+             f"pickup_datetime < to_timestamp('{d['min_pickup_date']}') OR pickup_datetime > to_timestamp('{d['max_pickup_date']}')",
+             "DATE_INVALID", f"pickup_datetime fuera de [{d['min_pickup_date']}, {d['max_pickup_date']}]",
+             "Fecha imposible: anterior al inicio de los registros de TLC o posterior a la fecha de proceso"),
+        rule("R_PARTITION", "pickup_datetime,year,month",
+             "year(pickup_datetime) <> `year` OR month(pickup_datetime) <> `month`", "PARTITION_INTEGRITY",
+             "El año/mes de pickup_datetime no coincide con la partición del archivo",
+             "El viaje está en un archivo de otro mes; distorsionaría los resúmenes diarios",
+             "concat(cast(pickup_datetime as string), ' vs partición ', cast(`year` as string), '-', cast(`month` as string))"),
+        rule("R_NEG_FARE", "fare_amount", "fare_amount < 0", "AMOUNT_INVALID",
+             "fare_amount < 0", "Una tarifa negativa no es un ingreso válido (ajuste o error de captura)"),
+        rule("R_NEG_TOTAL", "total_amount", "total_amount < 0", "AMOUNT_INVALID",
+             "total_amount < 0", "Un total negativo distorsiona los ingresos agregados"),
+        rule("R_DISTANCE", "trip_distance", f"trip_distance <= {r['min_distance']}", "DISTANCE_INVALID",
+             f"trip_distance <= {r['min_distance']}", "Un viaje sin recorrido no es analizable"),
+        rule("R_DURATION", "trip_duration_minutes", "trip_duration_minutes <= 0", "DURATION_INVALID",
+             "trip_duration_minutes <= 0", "Duración no positiva: el viaje no pudo ocurrir así"),
+        rule("R_SPEED", "average_speed_mph", f"average_speed_mph > {r['max_speed_mph']}", "SPEED_UNREAL",
+             f"average_speed_mph > {r['max_speed_mph']}", "Velocidad irreal para un viaje urbano"),
+        rule("R_DUPLICATE", "trip_id", "duplicate_rank > 1", "TECHNICAL_DUPLICATE",
+             "trip_id repetido dentro de la partición", "El mismo viaje contado dos veces infla los ingresos",
+             "cast(duplicate_rank as string)"),
+    ]
+
+FLAG_RULES_DOC = [
+    {"name": "S_TOTAL_NONPOSITIVE", "note": "total_amount <= 0; los negativos se rechazan, el 0 queda sospechoso"},
+    {"name": "S_DURATION_TOO_LONG", "note": "duración > max_trip_minutes; solo se marca"},
+    {"name": "S_TIP_PCT", "note": "propina > max_tip_pct; solo se marca"},
+    {"name": "S_DISTANCE, S_FARE_NEGATIVE, S_DURATION_NONPOSITIVE, S_SPEED, S_DATE_ORDER, S_FUTURE_PICKUP",
+     "note": "se marcan en Fase 4 y, por ser inválidas, las filas se rechazan por las reglas R_*"},
+]
+
+def export_rules(rules, path="metadata/business_rules.json"):
+    Path(path).write_text(json.dumps({"reject_rules": rules, "flag_rules": FLAG_RULES_DOC},
+                                     indent=2, ensure_ascii=False), encoding="utf-8")
+
+def apply_rules(df, rules):
+    flags = [F.when(F.expr(r["condition"]), F.lit(r["name"])) for r in rules]
+    df = df.withColumn("violated_rules", F.filter(F.array(*flags), lambda x: x.isNotNull()))
+    df = df.withColumn("is_rejected", F.size("violated_rules") > 0)
+    return df.withColumn("quality_status",
+        F.when(F.col("is_rejected"), "REJECTED").when(F.col("is_suspicious_trip"), "SUSPICIOUS").otherwise("VALID"))
+
+def explode_rejections(rej, rules, process_id):
+    """Una fila por cada regla incumplida, con su valor original y sus motivos."""
+    structs = [F.when(F.expr(r["condition"]), F.struct(
+        F.lit(r["name"]).alias("rule"), F.lit(r["column"]).alias("column"),
+        F.expr(r["value_expr"]).alias("original_value"),
+        F.lit(r["technical_reason"]).alias("technical_reason"),
+        F.lit(r["business_reason"]).alias("business_reason"))) for r in rules]
+    ex = rej.withColumn("v", F.explode(F.filter(F.array(*structs), lambda x: x.isNotNull())))
+    return ex.select(
+        F.lit(process_id).alias("process_id"), "trip_id", "service_type", "source_file",
+        F.lit("quality_validation").alias("rejection_stage"),
+        F.col("v.rule").alias("rejection_rule"), F.col("v.column").alias("rejection_column"),
+        F.col("v.original_value").alias("original_value"),
+        F.col("v.technical_reason").alias("technical_reason"),
+        F.col("v.business_reason").alias("business_reason"),
+        F.current_timestamp().alias("rejected_at"), "year", "month")
+
+def quality_metrics(df, process_id):
+    return (df.groupBy("service_type", "year", "month").agg(
+            F.count("*").alias("total_records"),
+            F.sum(F.when(~F.col("is_rejected"), 1).otherwise(0)).alias("valid_records"),
+            F.sum(F.when(F.col("is_rejected"), 1).otherwise(0)).alias("rejected_records"),
+            F.sum(F.when(F.array_contains("violated_rules", "R_DUPLICATE"), 1).otherwise(0)).alias("duplicate_records"),
+            F.sum(F.when(F.exists("violated_rules", lambda x: x.startswith("R_NULL_")), 1).otherwise(0)).alias("null_critical_records"),
+            F.sum(F.when(~F.col("is_rejected") & F.col("is_suspicious_trip"), 1).otherwise(0)).alias("suspicious_records"))
+        .withColumn("quality_percentage", F.round(F.col("valid_records") / F.col("total_records") * 100, 2))
+        .withColumn("process_id", F.lit(process_id))
+        .withColumn("processed_at", F.current_timestamp())
+        .select("process_id", "service_type", "year", "month", "total_records", "valid_records",
+                "rejected_records", "duplicate_records", "null_critical_records", "suspicious_records",
+                "quality_percentage", "processed_at"))
+# --- celda 9 ---
+# reglas y exportación a JSON
+from src.quality_rules import *
+
+rules = build_rules(cfg)
+export_rules(rules)
+spark.createDataFrame([(r["name"], r["type"], r["action"], r["column"], r["condition"]) for r in rules],
+                      ["regla", "tipo", "acción", "columna", "condición"]).show(20, truncate=60)
+# --- celda 10 ---
+# aplicar reglas por partición
+silver_t = spark.read.parquet(Path("data/silver/trips_transformed").resolve().as_posix())
+parts = sorted((r["service_type"], r["year"], r["month"])
+               for r in silver_t.select("service_type", "year", "month").distinct().collect())
+
+for service, y, m in parts:
+    t0 = time.time()
+    df = apply_rules(silver_t.filter((F.col("service_type") == service) & (F.col("year") == y)
+                                     & (F.col("month") == m)), rules)
+    write_partitioned(quality_metrics(df, process_id), "data/audit/quality_metrics_summary", n_files)
+    write_partitioned(df.filter(~F.col("is_rejected")).drop("violated_rules", "is_rejected"),
+                      "data/silver/trips", n_files)
+    write_partitioned(explode_rejections(df.filter(F.col("is_rejected")), rules, process_id),
+                      "data/quarantine/quality_rejected_records", n_files)
+    log.info(f"calidad aplicada: {service} {y}-{m:02d}")
+    print(service, y, m, f"{round(time.time() - t0, 1)} s")
+# --- celda 11 ---
+# conciliacion y evidencia
+m = spark.read.parquet(Path("data/audit/quality_metrics_summary").resolve().as_posix())
+m.orderBy("year", "month", "service_type").select(
+    "service_type", "year", "month", "total_records", "valid_records", "rejected_records",
+    "duplicate_records", "null_critical_records", "suspicious_records", "quality_percentage").show(20)
+
+tot = m.agg(F.sum("total_records"), F.sum("valid_records"), F.sum("rejected_records")).first()
+silver_final = spark.read.parquet(Path("data/silver/trips").resolve().as_posix())
+print("total métricas:", tot[0], "| transformado:", silver_t.count(), "| coinciden:", tot[0] == silver_t.count())
+print("total = válidos + rechazados:", tot[0] == tot[1] + tot[2])
+print("silver final:", silver_final.count(), "| suma valid_records:", tot[1], "| coinciden:", silver_final.count() == tot[1])
+
+rej = spark.read.parquet(Path("data/quarantine/quality_rejected_records").resolve().as_posix())
+rej.groupBy("rejection_rule").count().orderBy(F.desc("count")).show(truncate=False)
+silver_final.groupBy("service_type", "quality_status").count().orderBy("service_type", "quality_status").show()
+# --- celda 12 ---
+# deteccion de outliers
+s = silver_final.select("service_type", F.col("total_amount").cast("double").alias("total_amount"),
+                        "trip_distance", "trip_duration_minutes")
+thr = s.groupBy("service_type").agg(
+    F.percentile_approx("total_amount", 0.999).alias("p999_total"),
+    F.percentile_approx("trip_distance", 0.999).alias("p999_distance"),
+    F.percentile_approx("trip_duration_minutes", 0.999).alias("p999_duration"),
+    F.max("total_amount").alias("max_total"), F.max("trip_distance").alias("max_distance"))
+thr.show(truncate=False)
+
+(s.join(F.broadcast(thr), "service_type")
+   .groupBy("service_type").agg(
+       F.sum((F.col("total_amount") > F.col("p999_total")).cast("int")).alias("outliers_total"),
+       F.sum((F.col("trip_distance") > F.col("p999_distance")).cast("int")).alias("outliers_distancia"))
+   .show())
+# --- celda 13 ---
+%%writefile -a src/transformations.py
+# funciones de gold
+# ---------- Fase 6: capa gold ----------
+GOLD_TRIPS_COLS = ["trip_id", "service_type", "pickup_datetime", "dropoff_datetime", "trip_duration_minutes",
+                   "trip_distance", "pickup_location_id", "dropoff_location_id", "payment_type",
+                   "fare_amount", "tip_amount", "total_amount", "tip_percentage", "average_speed_mph",
+                   "year", "month", "source_file"]
+
+def build_gold_trips(silver_df):
+    """Viajes limpios: solo quality_status = VALID (los sospechosos se quedan en silver)."""
+    return silver_df.filter(F.col("quality_status") == "VALID").select(*GOLD_TRIPS_COLS)
+
+def daily_quality_counts(df_rules):
+    """Por día de recogida: filas totales y rechazadas (df_rules ya pasó por apply_rules)."""
+    return (df_rules.withColumn("trip_date", F.to_date("pickup_datetime"))
+            .groupBy("service_type", "trip_date")
+            .agg(F.count("*").alias("total_records"),
+                 F.sum(F.col("is_rejected").cast("int")).alias("rejected_records")))
+
+def build_daily_revenue(gold_trips, daily_quality):
+    daily = (gold_trips.withColumn("trip_date", F.to_date("pickup_datetime"))
+        .groupBy("service_type", "trip_date").agg(
+            F.count("*").alias("total_trips"),
+            F.sum("total_amount").alias("total_revenue"),
+            F.round(F.avg("fare_amount"), 2).alias("average_fare"),
+            F.round(F.avg("tip_amount"), 2).alias("average_tip"),
+            F.round(F.avg("trip_distance"), 2).alias("average_trip_distance"),
+            F.round(F.avg("trip_duration_minutes"), 2).alias("average_trip_duration")))
+    q = (daily_quality.groupBy("service_type", "trip_date")
+         .agg(F.sum("total_records").alias("total_records"), F.sum("rejected_records").alias("rejected_records"))
+         .withColumn("quality_percentage",
+                     F.round((F.col("total_records") - F.col("rejected_records")) / F.col("total_records") * 100, 2)))
+    return (daily.join(q, ["service_type", "trip_date"], "left")
+            .select("service_type", "trip_date", "total_trips", "total_revenue", "average_fare", "average_tip",
+                    "average_trip_distance", "average_trip_duration", "rejected_records", "quality_percentage"))
+
+def build_location_performance(gold_trips, silver_df):
+    keys = ["service_type", "pickup_location_id", "dropoff_location_id"]
+    perf = gold_trips.groupBy(*keys).agg(
+        F.count("*").alias("total_trips"),
+        F.sum("total_amount").alias("total_revenue"),
+        F.round(F.avg("fare_amount"), 2).alias("average_fare"),
+        F.round(F.avg("trip_distance"), 2).alias("average_distance"),
+        F.round(F.avg("trip_duration_minutes"), 2).alias("average_duration"))
+    susp = (silver_df.filter(F.col("quality_status") == "SUSPICIOUS").groupBy(*keys)
+            .agg(F.count("*").alias("suspicious_trip_count")))
+    return (perf.join(susp, keys, "left")          # ambos lados con la misma granularidad: la clave es única
+            .withColumn("suspicious_trip_count", F.coalesce(F.col("suspicious_trip_count"), F.lit(0)))
+            .select(*keys, "total_trips", "total_revenue", "average_fare", "average_distance",
+                    "average_duration", "suspicious_trip_count"))
+# --- celda 14 ---
+# preparacion de datos
+import importlib
+import src.transformations as tr
+importlib.reload(tr)
+from src.transformations import *
+from src.quality_rules import *
+
+rules = build_rules(cfg)
+silver_final = spark.read.parquet(Path("data/silver/trips").resolve().as_posix())
+silver_t = spark.read.parquet(Path("data/silver/trips_transformed").resolve().as_posix())
+parts = sorted((r["service_type"], r["year"], r["month"])
+               for r in silver_final.select("service_type", "year", "month").distinct().collect())
+print(len(parts), "particiones")
+# --- celda 15 ---
+t0 = time.time()
+for service, y, m in parts:
+    part = silver_final.filter((F.col("service_type") == service) & (F.col("year") == y) & (F.col("month") == m))
+    write_partitioned(build_gold_trips(part), "data/gold/gold_trips_clean", n_files)
+    log.info(f"gold_trips_clean: {service} {y}-{m:02d}")
+    print(service, y, m, f"{round(time.time() - t0)} s acumulados")
+
+gold_trips = spark.read.parquet(Path("data/gold/gold_trips_clean").resolve().as_posix())
+n_gold = gold_trips.count()
+n_valid = silver_final.filter(F.col("quality_status") == "VALID").count()
+print("gold_trips_clean:", n_gold, "| VALID en silver:", n_valid, "| coinciden:", n_gold == n_valid)
+# --- celda 16 ---
+rows = []
+for service, y, m in parts:
+    df = apply_rules(silver_t.filter((F.col("service_type") == service) & (F.col("year") == y)
+                                     & (F.col("month") == m)), rules)
+    rows += [tuple(r) for r in daily_quality_counts(df).collect()]
+    print("calidad diaria:", service, y, m)
+
+daily_quality = spark.createDataFrame(
+    rows, "service_type string, trip_date date, total_records long, rejected_records long")
+gold_daily = build_daily_revenue(gold_trips, daily_quality)
+gold_daily.write.mode("overwrite").parquet(Path("data/gold/gold_daily_revenue").resolve().as_posix())
+print("gold_daily_revenue:", gold_daily.count(), "filas")
+# --- celda 17 ---
+gold_loc = build_location_performance(gold_trips, silver_final)
+gold_loc.write.mode("overwrite").parquet(Path("data/gold/gold_location_performance").resolve().as_posix())
+
+gl = spark.read.parquet(Path("data/gold/gold_location_performance").resolve().as_posix())
+n_pairs = gold_trips.select("service_type", "pickup_location_id", "dropoff_location_id").distinct().count()
+print("pares únicos:", n_pairs, "| filas en la tabla:", gl.count(), "| sin multiplicación de filas:", n_pairs == gl.count())
+# --- celda 18 ---
+# validacion y evidencia
+gd = spark.read.parquet(Path("data/gold/gold_daily_revenue").resolve().as_posix())
+
+print("viajes   -> trips:", n_gold, "| diario:", gd.agg(F.sum("total_trips")).first()[0],
+      "| ubicaciones:", gl.agg(F.sum("total_trips")).first()[0])
+print("ingresos -> trips:", gold_trips.agg(F.sum("total_amount")).first()[0],
+      "| diario:", gd.agg(F.sum("total_revenue")).first()[0],
+      "| ubicaciones:", gl.agg(F.sum("total_revenue")).first()[0])
+
+gold_trips.groupBy("service_type").agg(F.count("*").alias("total_trips"),
+    F.sum("total_amount").alias("total_revenue")).orderBy(F.desc("total_revenue")).show()
+gd.orderBy("service_type", "trip_date").show(8)
+gl.orderBy(F.desc("total_revenue")).show(8)
+# --- celda 19 ---
+
+
+##### 00_prueba_conexion.ipynb
+# --- celda 0 ---
+import os, sys
+os.environ["PYSPARK_PYTHON"] = sys.executable
+os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
+
+from pyspark.sql import SparkSession
+
+spark = (SparkSession.builder.appName("test_pg")
+         .master("local[*]")
+         .config("spark.jars", "jars/postgresql-42.7.15.jar")
+         .getOrCreate())
+print(spark.version)
+
+url = "jdbc:postgresql://localhost:5432/taxi_etl"
+props = {"user": "etl_user", "password": os.environ["PG_PASSWORD"], "driver": "org.postgresql.Driver"}
+
+df = spark.createDataFrame([(1, "yellow"), (2, "green")], ["id", "servicio"])
+df.write.jdbc(url, "prueba", mode="overwrite", properties=props)
+spark.read.jdbc(url, "prueba", properties=props).show()
+# --- celda 1 ---
+
+
+##### 00_setup.ipynb
+# --- celda 0 ---
+# carpetas, archivos de metadata y .gitignore
+from pathlib import Path
+
+carpetas = [
+    "data/raw/yellow", "data/raw/green", "data/raw/fhvhv", "data/raw/bad_parquet",
+    "data/bronze", "data/silver", "data/gold", "data/quarantine", "data/audit",
+    "metadata", "notebooks", "src", "config", "jars",
+]
+for c in carpetas:
+    Path(c).mkdir(parents=True, exist_ok=True)
+
+for f in ["expected_schema_yellow", "expected_schema_green", "expected_schema_fhvhv",
+          "canonical_schema_trips", "business_rules"]:
+    p = Path("metadata") / f"{f}.json"
+    if not p.exists():
+        p.write_text("{}", encoding="utf-8")
+
+Path(".gitignore").write_text(".venv/\ndata/\n__pycache__/\n.ipynb_checkpoints/\n*.log\n", encoding="utf-8")
+Path("README.md").touch()
+print("estructura creada")
+# --- celda 1 ---
+%%writefile config/etl_config.yaml
+
+# configuracion externa
+project_root: "."
+services: [yellow, green, fhvhv]
+years_months:
+  yellow: ["2023-01", "2023-02", "2023-03", "2023-04", "2022-01", "2022-02", "2021-01", "2020-01"]
+  green:  ["2023-01", "2023-02"]
+  fhvhv:  ["2023-01"]
+rules:
+  max_trip_minutes: 480
+  max_speed_mph: 100
+  max_tip_pct: 100
+  min_distance: 0
+spark:
+  shuffle_partitions: 8
+  driver_memory: "4g"
+  jars: "jars/postgresql-42.7.15.jar"
+  output_files_per_partition: 1
+database:
+  engine: postgresql
+  host: localhost
+  port: 5432
+  name: taxi_etl
+  user: etl_user
+  password_env: PG_PASSWORD
+  jdbc_batchsize: 10000
+run_mode: overwrite_partition
+# --- celda 2 ---
+%%writefile src/utils.py
+
+# utilidades
+import os, sys, uuid, hashlib, logging, yaml
+from datetime import datetime, timezone
+
+def load_config(path="config/etl_config.yaml"):
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+def new_process_id():
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"{ts}-{uuid.uuid4().hex[:8]}"
+
+def schema_hash(spark_schema):
+    texto = ";".join(f"{f.name}:{f.dataType.simpleString()}" for f in spark_schema.fields)
+    return hashlib.sha256(texto.encode()).hexdigest()[:16]
+
+def get_logger(process_id, log_dir="data/audit"):
+    os.makedirs(log_dir, exist_ok=True)
+    logger = logging.getLogger(process_id)
+    logger.setLevel(logging.INFO)
+    fh = logging.FileHandler(f"{log_dir}/{process_id}.log", encoding="utf-8")
+    fh.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
+    logger.addHandler(fh)
+    return logger
+
+def get_spark(cfg, app_name="etl_taxi"):
+    os.environ["PYSPARK_PYTHON"] = sys.executable
+    os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
+    os.environ.setdefault("HADOOP_HOME", r"C:\hadoop")
+    from pyspark.sql import SparkSession
+    s = cfg["spark"]
+    return (SparkSession.builder.appName(app_name).master("local[*]")
+            .config("spark.sql.session.timeZone", "UTC")
+            .config("spark.jars", s["jars"])
+            .config("spark.driver.memory", s["driver_memory"])
+            .config("spark.sql.shuffle.partitions", s["shuffle_partitions"])
+            .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
+            .getOrCreate())
+
+def jdbc_conf(cfg):
+    d = cfg["database"]
+    url = f"jdbc:postgresql://{d['host']}:{d['port']}/{d['name']}"
+    props = {"user": d["user"], "password": os.environ[d["password_env"]],
+             "driver": "org.postgresql.Driver"}
+    return url, props
+# --- celda 3 ---
+# comprobar que todo funciona junto
+from src.utils import load_config, new_process_id, get_logger, get_spark, jdbc_conf
+
+cfg = load_config()
+process_id = new_process_id()
+log = get_logger(process_id)
+spark = get_spark(cfg)
+url, props = jdbc_conf(cfg)
+
+log.info("setup ok")
+print(process_id, spark.version)
+spark.read.jdbc(url, "prueba", properties=props).show()
+# --- celda 4 ---
