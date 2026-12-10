@@ -241,4 +241,6 @@ SELECT rejection_rule, COUNT(*) FROM quality_rejected_records GROUP BY rejection
 - Kevin Daniel Llumiquinga Toapanta
 - Jhonny Saul Remache Gualotuña
 
-Docente: Ing. Magi Paul Díaz Zúñiga · NRC 36588
+Docente: Ing. Magi Paul Díaz Zúñiga
+
+NRC 36588
