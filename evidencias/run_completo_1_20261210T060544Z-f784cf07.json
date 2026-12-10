@@ -1,0 +1,238 @@
+{
+  "process_id": "20261210T060544Z-f784cf07",
+  "label": "completo_1",
+  "data_root": "data",
+  "raw_root": "data/raw",
+  "services": [
+    "fhvhv",
+    "green",
+    "yellow"
+  ],
+  "months": [
+    "2020-01",
+    "2021-01",
+    "2022-01",
+    "2022-02",
+    "2023-01",
+    "2023-02",
+    "2023-03",
+    "2023-04"
+  ],
+  "selection": [
+    "yellow:2023-01",
+    "yellow:2023-02",
+    "yellow:2023-03",
+    "yellow:2023-04",
+    "yellow:2022-01",
+    "yellow:2022-02",
+    "yellow:2021-01",
+    "yellow:2020-01",
+    "green:2023-01",
+    "green:2023-02",
+    "fhvhv:2023-01"
+  ],
+  "include_bad_files": true,
+  "started_at": "2026-12-10T06:05:44.887960+00:00",
+  "stage_seconds": {
+    "1_extract": 0.0,
+    "2_inventory": 35.6,
+    "3_schema_diagnosis": 14.5,
+    "4_classification": 30.3,
+    "5_bronze": 338.7,
+    "6_silver": 2518.5,
+    "7_quality": 3002.5,
+    "8_gold": 781.4,
+    "9_load": 1496.6,
+    "10_fingerprint": 931.4
+  },
+  "checks": {
+    "footer_vs_bronze": {
+      "a": "44502927",
+      "b": "44502927",
+      "ok": true
+    },
+    "bronze_vs_silver": {
+      "a": "44502927",
+      "b": "44502927",
+      "ok": true
+    },
+    "metricas_total_vs_silver": {
+      "a": "44502927",
+      "b": "44502927",
+      "ok": true
+    },
+    "total_igual_validos_mas_rechazados": {
+      "a": "44502927",
+      "b": "44502927",
+      "ok": true
+    },
+    "silver_final_vs_validos": {
+      "a": "43963342",
+      "b": "43963342",
+      "ok": true
+    },
+    "gold_vs_valid_silver": {
+      "a": "43892927",
+      "b": "43892927",
+      "ok": true
+    },
+    "viajes_trips_vs_diario": {
+      "a": "43892927",
+      "b": "43892927",
+      "ok": true
+    },
+    "viajes_trips_vs_ubicaciones": {
+      "a": "43892927",
+      "b": "43892927",
+      "ok": true
+    },
+    "ingresos_trips_vs_diario": {
+      "a": "1041677216.69",
+      "b": "1041677216.69",
+      "ok": true
+    },
+    "ingresos_trips_vs_ubicaciones": {
+      "a": "1041677216.69",
+      "b": "1041677216.69",
+      "ok": true
+    },
+    "carga_audit_file_inventory": {
+      "a": "72",
+      "b": "72",
+      "ok": true
+    },
+    "carga_quality_metrics_summary": {
+      "a": "11",
+      "b": "11",
+      "ok": true
+    },
+    "carga_gold_location_performance": {
+      "a": "108325",
+      "b": "108325",
+      "ok": true
+    },
+    "carga_gold_daily_revenue": {
+      "a": "331",
+      "b": "331",
+      "ok": true
+    },
+    "carga_quality_rejected_records": {
+      "a": "757371",
+      "b": "757371",
+      "ok": true
+    },
+    "carga_gold_trips_clean": {
+      "a": "43892927",
+      "b": "43892927",
+      "ok": true
+    }
+  },
+  "status": "SUCCESS",
+  "partitions": 11,
+  "rows_footer": 44502927,
+  "quarantined_files": 13,
+  "rows_rejected": 539585,
+  "rows_gold": 43892927,
+  "load": [
+    {
+      "tabla": "audit_file_inventory",
+      "filas_spark": 72,
+      "filas_postgres": 72,
+      "coinciden": true,
+      "segundos": 5
+    },
+    {
+      "tabla": "quality_metrics_summary",
+      "filas_spark": 11,
+      "filas_postgres": 11,
+      "coinciden": true,
+      "segundos": 1
+    },
+    {
+      "tabla": "gold_location_performance",
+      "filas_spark": 108325,
+      "filas_postgres": 108325,
+      "coinciden": true,
+      "segundos": 3
+    },
+    {
+      "tabla": "gold_daily_revenue",
+      "filas_spark": 331,
+      "filas_postgres": 331,
+      "coinciden": true,
+      "segundos": 1
+    },
+    {
+      "tabla": "quality_rejected_records",
+      "filas_spark": 757371,
+      "filas_postgres": 757371,
+      "coinciden": true,
+      "segundos": 19
+    },
+    {
+      "tabla": "gold_trips_clean",
+      "filas_spark": 43892927,
+      "filas_postgres": 43892927,
+      "coinciden": true,
+      "segundos": 705
+    }
+  ],
+  "fingerprint": {
+    "gold_trips_clean": {
+      "filas": "43892927",
+      "ingresos": "1041677216.69",
+      "ids_unicos": "43892927"
+    },
+    "gold_daily_revenue": {
+      "filas": "331",
+      "viajes": "43892927",
+      "ingresos": "1041677216.69",
+      "rechazados": "539151"
+    },
+    "gold_location_performance": {
+      "filas": "108325",
+      "viajes": "43892927",
+      "ingresos": "1041677216.69",
+      "sospechosos": "70376"
+    },
+    "quality_metrics_summary": {
+      "filas": "11",
+      "total": "44502927",
+      "validos": "43963342",
+      "rechazados": "539585"
+    },
+    "quality_rejected_records": {
+      "filas": "757371"
+    }
+  },
+  "fingerprint_pg": {
+    "gold_trips_clean": {
+      "filas": "43892927",
+      "ingresos": "1041677216.690000000000000000",
+      "ids_unicos": "43892927"
+    },
+    "gold_daily_revenue": {
+      "filas": "331",
+      "viajes": "43892927.000000000000000000",
+      "ingresos": "1041677216.690000000000000000",
+      "rechazados": "539151.000000000000000000"
+    },
+    "gold_location_performance": {
+      "filas": "108325",
+      "viajes": "43892927.000000000000000000",
+      "ingresos": "1041677216.690000000000000000",
+      "sospechosos": "70376.000000000000000000"
+    },
+    "quality_metrics_summary": {
+      "filas": "11",
+      "total": "44502927.000000000000000000",
+      "validos": "43963342.000000000000000000",
+      "rechazados": "539585.000000000000000000"
+    },
+    "quality_rejected_records": {
+      "filas": "757371"
+    }
+  },
+  "seconds_total": 9149.5,
+  "finished_at": "2026-12-10T08:38:14.395596+00:00"
+}
