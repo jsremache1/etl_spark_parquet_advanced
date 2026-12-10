@@ -3,3 +3,6 @@ data/
 __pycache__/
 .ipynb_checkpoints/
 *.log
+data_prueba/
+data_scal*/
+evidencias/_codigo_para_fase8.txt

@@ -1,0 +1,117 @@
+{
+  "process_id": "20261210T040033Z-c4fa2ba1",
+  "label": "prueba_1mes",
+  "data_root": "data_prueba",
+  "raw_root": "data/raw",
+  "services": [
+    "yellow"
+  ],
+  "months": [
+    "2023-01"
+  ],
+  "selection": [
+    "yellow:2023-01"
+  ],
+  "include_bad_files": false,
+  "started_at": "2026-12-10T04:00:33.224280+00:00",
+  "stage_seconds": {
+    "1_extract": 0.0,
+    "2_inventory": 22.9,
+    "3_schema_diagnosis": 11.5,
+    "4_classification": 24.9,
+    "5_bronze": 16.5,
+    "6_silver": 67.2,
+    "7_quality": 75.4,
+    "8_gold": 16.2,
+    "9_load": 0.0,
+    "10_fingerprint": 6.7
+  },
+  "checks": {
+    "footer_vs_bronze": {
+      "a": "3066766",
+      "b": "3066766",
+      "ok": true
+    },
+    "bronze_vs_silver": {
+      "a": "3066766",
+      "b": "3066766",
+      "ok": true
+    },
+    "metricas_total_vs_silver": {
+      "a": "3066766",
+      "b": "3066766",
+      "ok": true
+    },
+    "total_igual_validos_mas_rechazados": {
+      "a": "3066766",
+      "b": "3066766",
+      "ok": true
+    },
+    "silver_final_vs_validos": {
+      "a": "2997148",
+      "b": "2997148",
+      "ok": true
+    },
+    "gold_vs_valid_silver": {
+      "a": "2991593",
+      "b": "2991593",
+      "ok": true
+    },
+    "viajes_trips_vs_diario": {
+      "a": "2991593",
+      "b": "2991593",
+      "ok": true
+    },
+    "viajes_trips_vs_ubicaciones": {
+      "a": "2991593",
+      "b": "2991593",
+      "ok": true
+    },
+    "ingresos_trips_vs_diario": {
+      "a": "81777454.47",
+      "b": "81777454.47",
+      "ok": true
+    },
+    "ingresos_trips_vs_ubicaciones": {
+      "a": "81777454.47",
+      "b": "81777454.47",
+      "ok": true
+    }
+  },
+  "status": "SUCCESS",
+  "partitions": 1,
+  "rows_footer": 3066766,
+  "quarantined_files": 0,
+  "rows_rejected": 69618,
+  "rows_gold": 2991593,
+  "fingerprint": {
+    "gold_trips_clean": {
+      "filas": "2991593",
+      "ingresos": "81777454.47",
+      "ids_unicos": "2991593"
+    },
+    "gold_daily_revenue": {
+      "filas": "31",
+      "viajes": "2991593",
+      "ingresos": "81777454.47",
+      "rechazados": "69570"
+    },
+    "gold_location_performance": {
+      "filas": "21607",
+      "viajes": "2991593",
+      "ingresos": "81777454.47",
+      "sospechosos": "5535"
+    },
+    "quality_metrics_summary": {
+      "filas": "1",
+      "total": "3066766",
+      "validos": "2997148",
+      "rechazados": "69618"
+    },
+    "quality_rejected_records": {
+      "filas": "98801"
+    }
+  },
+  "seconds_total": 241.3,
+  "finished_at": "2026-12-10T04:04:34.506079+00:00"
+}
