@@ -1,0 +1,44 @@
+[
+  {
+    "tecnica": "Poda de columnas",
+    "evidencia": "ReadSchema: 1 columna frente a 17",
+    "con_s": 4.1,
+    "sin_s": 63.1
+  },
+  {
+    "tecnica": "Predicate pushdown",
+    "evidencia": "PushedFilters en el plan; mismas filas",
+    "con_s": 2.4,
+    "sin_s": 2.7
+  },
+  {
+    "tecnica": "Poda de particiones",
+    "evidencia": "PartitionFilters con service_type/year/month",
+    "con_s": 1.6,
+    "sin_s": 8.3
+  },
+  {
+    "tecnica": "Escritura particionada + control de archivos",
+    "evidencia": "11 particiones con 1-1 archivo(s) cada una",
+    "con_s": null,
+    "sin_s": null
+  },
+  {
+    "tecnica": "Overwrite din\u00e1mico por partici\u00f3n",
+    "evidencia": "reescribir yellow/1 no borra green/1",
+    "con_s": null,
+    "sin_s": null
+  },
+  {
+    "tecnica": "Ajuste de shuffle.partitions",
+    "evidencia": "tiempos {200: 36.6, 64: 20.4, 8: 14.8}",
+    "con_s": 14.8,
+    "sin_s": 36.6
+  },
+  {
+    "tecnica": "Reglas con expresiones SQL (sin UDF)",
+    "evidencia": "plan sin PythonUDF: True",
+    "con_s": null,
+    "sin_s": null
+  }
+]
