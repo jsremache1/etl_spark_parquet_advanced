@@ -1,0 +1,123 @@
+{
+  "process_id": "20261210T043927Z-416c0aa8",
+  "label": "4meses",
+  "data_root": "data_scal4",
+  "raw_root": "data/raw",
+  "services": [
+    "yellow"
+  ],
+  "months": [
+    "2023-01",
+    "2023-02",
+    "2023-03",
+    "2023-04"
+  ],
+  "selection": [
+    "yellow:2023-01",
+    "yellow:2023-02",
+    "yellow:2023-03",
+    "yellow:2023-04"
+  ],
+  "include_bad_files": false,
+  "started_at": "2026-12-10T04:39:27.401155+00:00",
+  "stage_seconds": {
+    "1_extract": 0.0,
+    "2_inventory": 15.0,
+    "3_schema_diagnosis": 8.0,
+    "4_classification": 15.3,
+    "5_bronze": 30.2,
+    "6_silver": 174.3,
+    "7_quality": 140.1,
+    "8_gold": 47.5,
+    "9_load": 0.0,
+    "10_fingerprint": 21.7
+  },
+  "checks": {
+    "footer_vs_bronze": {
+      "a": "12672737",
+      "b": "12672737",
+      "ok": true
+    },
+    "bronze_vs_silver": {
+      "a": "12672737",
+      "b": "12672737",
+      "ok": true
+    },
+    "metricas_total_vs_silver": {
+      "a": "12672737",
+      "b": "12672737",
+      "ok": true
+    },
+    "total_igual_validos_mas_rechazados": {
+      "a": "12672737",
+      "b": "12672737",
+      "ok": true
+    },
+    "silver_final_vs_validos": {
+      "a": "12391915",
+      "b": "12391915",
+      "ok": true
+    },
+    "gold_vs_valid_silver": {
+      "a": "12368453",
+      "b": "12368453",
+      "ok": true
+    },
+    "viajes_trips_vs_diario": {
+      "a": "12368453",
+      "b": "12368453",
+      "ok": true
+    },
+    "viajes_trips_vs_ubicaciones": {
+      "a": "12368453",
+      "b": "12368453",
+      "ok": true
+    },
+    "ingresos_trips_vs_diario": {
+      "a": "344882409.71",
+      "b": "344882409.71",
+      "ok": true
+    },
+    "ingresos_trips_vs_ubicaciones": {
+      "a": "344882409.71",
+      "b": "344882409.71",
+      "ok": true
+    }
+  },
+  "status": "SUCCESS",
+  "partitions": 4,
+  "rows_footer": 12672737,
+  "quarantined_files": 0,
+  "rows_rejected": 280822,
+  "rows_gold": 12368453,
+  "fingerprint": {
+    "gold_trips_clean": {
+      "filas": "12368453",
+      "ingresos": "344882409.71",
+      "ids_unicos": "12368453"
+    },
+    "gold_daily_revenue": {
+      "filas": "120",
+      "viajes": "12368453",
+      "ingresos": "344882409.71",
+      "rechazados": "280714"
+    },
+    "gold_location_performance": {
+      "filas": "33297",
+      "viajes": "12368453",
+      "ingresos": "344882409.71",
+      "sospechosos": "23444"
+    },
+    "quality_metrics_summary": {
+      "filas": "4",
+      "total": "12672737",
+      "validos": "12391915",
+      "rechazados": "280822"
+    },
+    "quality_rejected_records": {
+      "filas": "407891"
+    }
+  },
+  "seconds_total": 452.2,
+  "finished_at": "2026-12-10T04:46:59.646837+00:00"
+}

@@ -1,0 +1,58 @@
+{
+  "fingerprint": {
+    "gold_trips_clean": {
+      "filas": "43892927",
+      "ingresos": "1041677216.69",
+      "ids_unicos": "43892927"
+    },
+    "gold_daily_revenue": {
+      "filas": "331",
+      "viajes": "43892927",
+      "ingresos": "1041677216.69",
+      "rechazados": "539151"
+    },
+    "gold_location_performance": {
+      "filas": "108325",
+      "viajes": "43892927",
+      "ingresos": "1041677216.69",
+      "sospechosos": "70376"
+    },
+    "quality_metrics_summary": {
+      "filas": "11",
+      "total": "44502927",
+      "validos": "43963342",
+      "rechazados": "539585"
+    },
+    "quality_rejected_records": {
+      "filas": "757371"
+    }
+  },
+  "fingerprint_pg": {
+    "gold_trips_clean": {
+      "filas": "43892927",
+      "ingresos": "1041677216.690000000000000000",
+      "ids_unicos": "43892927"
+    },
+    "gold_daily_revenue": {
+      "filas": "331",
+      "viajes": "43892927.000000000000000000",
+      "ingresos": "1041677216.690000000000000000",
+      "rechazados": "539151.000000000000000000"
+    },
+    "gold_location_performance": {
+      "filas": "108325",
+      "viajes": "43892927.000000000000000000",
+      "ingresos": "1041677216.690000000000000000",
+      "sospechosos": "70376.000000000000000000"
+    },
+    "quality_metrics_summary": {
+      "filas": "11",
+      "total": "44502927.000000000000000000",
+      "validos": "43963342.000000000000000000",
+      "rechazados": "539585.000000000000000000"
+    },
+    "quality_rejected_records": {
+      "filas": "757371"
+    }
+  }
+}

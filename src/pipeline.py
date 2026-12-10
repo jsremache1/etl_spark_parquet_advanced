@@ -50,6 +50,18 @@ def _say(msg):
     print(msg, flush=True)
 
 
+def _write_audit(df, path, retries=2):
+    """Escritura de tablas pequenas de auditoria: un solo archivo y reintento (evita fallos de Mkdirs en Windows)."""
+    for intento in range(1, retries + 1):
+        try:
+            df.coalesce(1).write.mode("append").parquet(_abs(path))
+            return
+        except Exception:
+            if intento == retries:
+                raise
+            time.sleep(3)
+
+
 def make_paths(data_root="data", raw_root=None):
     r = Path(data_root).as_posix()
     return {
@@ -157,7 +169,7 @@ def _save_run(spark, P, s):
            datetime.fromisoformat(s["finished_at"]), s["status"], s["data_root"], ",".join(s["services"]),
            ",".join(s["months"]), s.get("partitions"), s.get("rows_footer"), s.get("rows_gold"),
            float(s["seconds_total"]), json.dumps(s["stage_seconds"]), s.get("error"))
-    spark.createDataFrame([row], RUN_DDL).write.mode("append").parquet(_abs(f"{P['audit']}/audit_pipeline_runs"))
+    _write_audit(spark.createDataFrame([row], RUN_DDL), f"{P['audit']}/audit_pipeline_runs")
 
 
 def run_pipeline(cfg, process_id=None, services=None, months=None, data_root="data", raw_root=None,
@@ -203,7 +215,7 @@ def run_pipeline(cfg, process_id=None, services=None, months=None, data_root="da
             if include_bad_files and (Path(P["raw"]) / "bad_parquet").exists():
                 files += sorted(f for f in (Path(P["raw"]) / "bad_parquet").rglob("*.parquet") if f.is_file())
             inv_rows = [inventory_file(spark, f, Path(P["raw"]), process_id, log) for f in files]
-            save_inventory(spark.createDataFrame(inv_rows, schema=INVENTORY_SCHEMA), P["audit"])
+            _write_audit(spark.createDataFrame(inv_rows, schema=INVENTORY_SCHEMA), f"{P['audit']}/audit_file_inventory")
             inv_info = {r["file_name"]: (r["read_status"], r["error_message"]) for r in inv_rows}
 
         # 3. diagnostico de esquema contra el archivo de referencia de cada servicio
@@ -227,8 +239,7 @@ def run_pipeline(cfg, process_id=None, services=None, months=None, data_root="da
                 drows.append((process_id, s, p.name, h, d["status"], json.dumps(d["missing"]),
                               json.dumps(d["extra"]), json.dumps(d["case_diff"]), json.dumps(d["type_diff"]),
                               datetime.now(timezone.utc)))
-            (spark.createDataFrame(drows, schema=DIAG_SCHEMA).write.mode("append")
-             .parquet(_abs(f"{P['audit']}/audit_schema_diagnosis")))
+            _write_audit(spark.createDataFrame(drows, schema=DIAG_SCHEMA), f"{P['audit']}/audit_schema_diagnosis")
 
         # 4. clasificacion y cuarentena de archivos
         with _stage("4_classification", timings, log):
@@ -248,12 +259,12 @@ def run_pipeline(cfg, process_id=None, services=None, months=None, data_root="da
                 if r["decision"] == "INGEST":
                     ingest.append((service, f.name, f.as_posix(), r["rows_metadata"] or 0))
             cls = spark.createDataFrame(cls_rows, schema=CLS_SCHEMA)
-            cls.write.mode("append").parquet(_abs(f"{P['audit']}/audit_file_classification"))
+            _write_audit(cls, f"{P['audit']}/audit_file_classification")
             (cls.filter("decision = 'QUARANTINE'").withColumnRenamed("category", "rejection_reason")
              .select("process_id", "service_type", "file_name", "file_path", "quarantine_copy_path",
                      "rejection_reason", "exception_captured", "failed_stage", "recommended_action",
                      "rows_metadata", "rows_recovered", "recovery_detail", "processed_at")
-             .write.mode("append").parquet(_abs(P["quarantined"])))
+             .coalesce(1).write.mode("append").parquet(_abs(P["quarantined"])))
             if not ingest:
                 raise PipelineError("ningun archivo quedo en estado INGEST")
             total_footer = sum(i[3] for i in ingest)
